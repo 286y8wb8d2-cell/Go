@@ -11,6 +11,17 @@
   const LOG_STORE = "cad-chat-log";
   const SDK_URL = "https://esm.sh/@anthropic-ai/sdk";
   const MAX_TURNS = 30;
+  const USAGE_STORE = "cad-ai-usage";
+  const RATE_STORE = "cad-krw-rate";
+  // 1백만 토큰당 달러 (입력 · 출력 · 재사용 읽기 · 재사용 저장=입력의 1.25배)
+  const PRICES = {
+    "claude-opus-5-5": [4, 20, 0.2, 5],
+    "claude-sonnet-5-5": [2, 10, 0.1, 2.5],
+    "claude-fable-5-2": [8, 40, 0.2, 10],
+    "claude-opus-5": [5, 25, 0.5, 6.25],
+    "claude-opus-4-8": [5, 25, 0.5, 6.25],
+    "claude-sonnet-5": [2, 10, 0.2, 2.5],
+  };
 
   let messages = []; // API에 보내는 대화 (이번 접속 동안)
   let busy = false;
@@ -304,8 +315,8 @@
 
   function saveLog() {
     const box = document.getElementById("ai-log");
-    const items = Array.from(box.querySelectorAll(".ai-msg.user, .ai-msg.assistant")).slice(-40).map(function (d) {
-      return { role: d.classList.contains("user") ? "user" : "assistant", text: d.lastChild.textContent };
+    const items = Array.from(box.querySelectorAll(".ai-msg.user, .ai-msg.assistant, .ai-msg.cost")).slice(-40).map(function (d) {
+      return { role: d.classList.contains("user") ? "user" : d.classList.contains("cost") ? "tool cost" : "assistant", text: d.lastChild.textContent };
     });
     try { localStorage.setItem(LOG_STORE, JSON.stringify(items)); } catch (e) {}
   }
@@ -332,6 +343,7 @@
     messages.push({ role: "user", content: content });
     CAD.checkpoint(); // 이번 답변 전체를 되돌리기 한 번으로
     const thinking = addBubble("tool", "생각하는 중…");
+    const spent = { usd: 0, input: 0, read: 0, write: 0, output: 0, calls: 0 };
     let Anthropic;
     try {
       Anthropic = await loadSdk();
@@ -340,14 +352,18 @@
         const response = await client.beta.messages.create({
           model: model(),
           max_tokens: 16000,
-          system: SYSTEM,
+          // 재사용(캐싱): 도구 설명+안내문은 고정 지점, 대화는 끝까지 자동으로 표시
+          // → 다음 요청에서 이미 보낸 부분은 약 1/20 값으로 읽음 (5분 동안 유지)
+          system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
           tools: TOOLS,
           messages: messages,
+          cache_control: { type: "ephemeral" },
           output_config: { effort: "medium" },
           betas: ["server-side-fallback-2026-07-01"],
           fallbacks: "default",
         });
         messages.push({ role: "assistant", content: response.content });
+        addUsage(spent, response);
         response.content.forEach(function (b) {
           if (b.type === "text" && b.text.trim()) addBubble("assistant", b.text.trim());
         });
@@ -379,9 +395,56 @@
       addBubble("tool", errorText(err, Anthropic));
     } finally {
       thinking.remove();
+      if (spent.calls) addBubble("tool cost", recordCost(spent));
       busy = false;
       setBusy(false);
     }
+  }
+
+  // ---------- 요금 계산 ----------
+  function addUsage(spent, response) {
+    const u = response.usage || {};
+    const pr = PRICES[response.model] || PRICES[model()] || PRICES["claude-opus-5-5"];
+    const input = u.input_tokens || 0, read = u.cache_read_input_tokens || 0, write = u.cache_creation_input_tokens || 0, output = u.output_tokens || 0;
+    spent.usd += (input * pr[0] + output * pr[1] + read * pr[2] + write * pr[3]) / 1e6;
+    spent.input += input; spent.read += read; spent.write += write; spent.output += output;
+    spent.calls++;
+  }
+
+  function krwRate() { return Number(localStorage.getItem(RATE_STORE)) || 1400; }
+  function won(usd) { return "₩" + Math.round(usd * krwRate()).toLocaleString("ko-KR"); }
+
+  function todayKey() {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  function loadUsage() {
+    let u;
+    try { u = JSON.parse(localStorage.getItem(USAGE_STORE)); } catch (e) {}
+    u = u || { day: "", dayUsd: 0, month: "", monthUsd: 0, totalUsd: 0, requests: 0 };
+    const t = todayKey();
+    if (u.day !== t) { u.day = t; u.dayUsd = 0; }
+    if (u.month !== t.slice(0, 7)) { u.month = t.slice(0, 7); u.monthUsd = 0; }
+    return u;
+  }
+
+  // 이번 요청 요금을 누적하고 보여 줄 한 줄을 만듦
+  function recordCost(spent) {
+    const u = loadUsage();
+    u.dayUsd += spent.usd; u.monthUsd += spent.usd; u.totalUsd += spent.usd; u.requests++;
+    try { localStorage.setItem(USAGE_STORE, JSON.stringify(u)); } catch (e) {}
+    const allIn = spent.input + spent.read + spent.write;
+    const reuse = allIn ? Math.round((spent.read / allIn) * 100) : 0;
+    renderUsage();
+    return "💰 이번 요청 약 " + won(spent.usd) + " ($" + spent.usd.toFixed(3) + ") · 재사용 " + reuse + "% · 오늘 " + won(u.dayUsd) + " · 이번 달 " + won(u.monthUsd);
+  }
+
+  function renderUsage() {
+    const el = document.getElementById("ai-usage");
+    if (!el) return;
+    const u = loadUsage();
+    el.textContent = "오늘 " + won(u.dayUsd) + " · 이번 달 " + won(u.monthUsd) + " ($" + u.monthUsd.toFixed(2) + ") · 지금까지 " + won(u.totalUsd) + " (" + u.requests + "번)";
   }
 
   // 도구 호출만 있고 결과가 없는 상태로 끝나면 대화가 깨지므로 정리
@@ -435,6 +498,8 @@
     box.hidden = force ? false : !box.hidden;
     document.getElementById("ai-key").value = apiKey();
     document.getElementById("ai-model").value = model();
+    document.getElementById("ai-rate").value = krwRate();
+    renderUsage();
   }
 
   function init() {
@@ -459,8 +524,15 @@
       const k = document.getElementById("ai-key").value.trim();
       if (k) localStorage.setItem(KEY_STORE, k); else localStorage.removeItem(KEY_STORE);
       localStorage.setItem(MODEL_STORE, document.getElementById("ai-model").value);
+      const rate = Number(document.getElementById("ai-rate").value);
+      if (rate > 0) localStorage.setItem(RATE_STORE, String(rate));
       document.getElementById("ai-settings").hidden = true;
       addBubble("tool", k ? "저장했어요. 이제 말을 걸어 보세요." : "키를 지웠어요.");
+    });
+    document.getElementById("ai-usage-reset").addEventListener("click", function () {
+      if (!window.confirm("요금 기록을 0으로 지울까요? (실제 청구에는 영향 없음)")) return;
+      localStorage.removeItem(USAGE_STORE);
+      renderUsage();
     });
     document.getElementById("ai-new").addEventListener("click", function () {
       messages = [];

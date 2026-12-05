@@ -311,14 +311,14 @@ export default class Anthropic {
     this.beta = { messages: { create: async (req) => {
       (window.__aiReqs = window.__aiReqs || []).push(JSON.parse(JSON.stringify(req)));
       n++;
-      if (n === 1) return { stop_reason: "tool_use", content: [
+      if (n === 1) return { model: "claude-opus-5-5", usage: { input_tokens: 1000, cache_creation_input_tokens: 4000, cache_read_input_tokens: 0, output_tokens: 500 }, stop_reason: "tool_use", content: [
         { type: "text", text: "판을 그릴게요" },
         { type: "tool_use", id: "t1", name: "add_entities", input: { entities: [
           { type: "rect", x: 0, y: 0, w: 100, h: 50, height: 20, layer: "외곽" },
           { type: "circle", cx: 50, cy: 25, r: 10 },
           { type: "circle", cx: 50, cy: 25, r: -1 } ] } },
         { type: "tool_use", id: "t2", name: "look", input: {} } ] };
-      return { stop_reason: "end_turn", content: [{ type: "text", text: "완료했어요" }] };
+      return { model: "claude-opus-5-5", usage: { input_tokens: 200, cache_creation_input_tokens: 1500, cache_read_input_tokens: 5000, output_tokens: 100 }, stop_reason: "end_turn", content: [{ type: "text", text: "완료했어요" }] };
     } } };
   }
 }
@@ -391,6 +391,10 @@ async function testCad(browser) {
   const results = second && second.messages[second.messages.length - 1].content;
   check("AI: 도구 결과(오류 표시·그림) 돌려줌", results && results.length === 2 && /errors/.test(results[0].content) && /#2/.test(results[0].content) && results[1].content.some((c) => c.type === "image"));
   check("AI: 요청 설정 (모델·거절 대비 fallback)", ai.reqs[0].model === "claude-opus-5-5" && ai.reqs[0].fallbacks === "default" && ai.reqs[0].tools.length >= 10);
+  check("AI: 재사용(캐싱) 표시", ai.reqs[0].cache_control && ai.reqs[0].cache_control.type === "ephemeral" && ai.reqs[0].system[0].cache_control);
+  // 요금: (1000*4 + 500*20 + 4000*5)/1e6 + (200*4 + 100*20 + 5000*0.2 + 1500*5)/1e6 = 0.034 + 0.0113 = $0.0453 → ₩63 (1400원)
+  const cost = await page.textContent("#ai-log .ai-msg.cost");
+  check("AI: 요금 표시 (이번 요청·재사용·오늘)", /₩63 \(\$0\.045\)/.test(cost) && /재사용 43%/.test(cost) && /오늘 ₩63/.test(cost), cost);
   await page.click('[data-act="undo"]');
   check("AI: 되돌리기 한 번에 AI 작업 취소", (await page.evaluate(() => CAD.state.doc.entities.length)) === 0);
   check("CAD: 오류 없음", page.errors.length === 0, page.errors.join(" | "));

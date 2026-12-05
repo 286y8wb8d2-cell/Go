@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-version="1">
+<html lang="ko" data-version="2">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="웹 CAD">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <!-- ?v=숫자: 파일을 고칠 때마다 올림 (휴대폰 캐시 때문) -->
-  <link rel="stylesheet" href="cad.css?v=1">
+  <link rel="stylesheet" href="cad.css?v=2">
 </head>
 <body>
   <header class="top">
@@ -142,7 +142,9 @@
           <option value="claude-fable-5-2">Claude Fable 5.2 (가장 똑똑함·비쌈)</option>
         </select>
       </label>
-      <p class="hint">키는 이 기기(브라우저)에만 저장되고 Anthropic 서버로만 보내져요. 키는 console.anthropic.com에서 만들 수 있어요. 사용한 만큼 요금이 나옵니다.</p>
+      <label>환율 (원/달러, 요금 표시용) <input id="ai-rate" type="number" inputmode="decimal" min="1"></label>
+      <div class="usage-box"><b>AI 사용 요금 (이 기기 추정)</b><p id="ai-usage"></p><button type="button" id="ai-usage-reset" class="ghost">기록 지우기</button></div>
+      <p class="hint">키는 이 기기(브라우저)에만 저장되고 Anthropic 서버로만 보내져요. 키는 console.anthropic.com에서 만들 수 있어요. 사용한 만큼 요금이 나오며(Claude 앱 구독과 별도), 콘솔에서 월 한도를 정해 두면 안전해요. 위 요금은 응답에 적힌 토큰 수로 계산한 추정치이고 정확한 금액은 콘솔에서 확인하세요.</p>
       <button type="button" id="ai-save-key">저장</button>
     </div>
     <div id="ai-log" class="ai-log"></div>
@@ -196,18 +198,18 @@
       <p class="hint">L 선 · PL 폴리선 · REC 사각형 · C 원 · A 호 · T 글자 · DIM 치수 · M 이동 · CO 복사 · RO 회전 · SC 크기 · MI 대칭 · O 간격 · DI 거리 · E 지우기 · Z 전체 보기 · U 되돌리기<br>
       좌표: <b>100,50</b> 절대 · <b>@100,0</b> 상대 · <b>@80&lt;30</b> 거리&lt;각도 · 숫자만 = 커서 방향으로 그 거리<br>
       손가락 둘로 확대·이동, 컴퓨터는 휠·오른쪽 끌기.</p>
-      <p class="hint ver">웹 CAD v1 · 데이터는 이 기기에만 저장돼요</p>
+      <p class="hint ver">웹 CAD v2 · 데이터는 이 기기에만 저장돼요</p>
       <input id="file-open" type="file" accept=".json,.dxf,application/json" hidden>
     </div>
   </aside>
 
-  <script src="vendor/three.min.js?v=1"></script>
-  <script src="core.js?v=1"></script>
-  <script src="view2d.js?v=1"></script>
-  <script src="export.js?v=1"></script>
-  <script src="view3d.js?v=1"></script>
-  <script src="sim.js?v=1"></script>
-  <script src="ai.js?v=1"></script>
-  <script src="app.js?v=1"></script>
+  <script src="vendor/three.min.js?v=2"></script>
+  <script src="core.js?v=2"></script>
+  <script src="view2d.js?v=2"></script>
+  <script src="export.js?v=2"></script>
+  <script src="view3d.js?v=2"></script>
+  <script src="sim.js?v=2"></script>
+  <script src="ai.js?v=2"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>
