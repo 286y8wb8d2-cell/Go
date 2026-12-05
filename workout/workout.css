@@ -524,6 +524,15 @@ body.wk-first .wk-tab, body.wk-first header, body.wk-first #wk-tabbar, body.wk-f
 .wk-stat span { font-size: 0.72rem; font-weight: 600; color: var(--text-light); }
 .wk-km-bar { fill: color-mix(in srgb, #1baf7a 45%, transparent); }
 .wk-km-bar.cur { fill: #1baf7a; }
+.wk-mon-bar { fill: color-mix(in srgb, #2a78d6 40%, transparent); }
+.wk-mon-bar.cur { fill: #2a78d6; }
+.wk-mon-head { font-size: 0.95rem; margin: 2px 0 6px; }
+.wk-up { color: var(--up, #e34948); }
+.wk-down { color: var(--down, #2a78d6); }
+.wk-mon-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.wk-mon-table th, .wk-mon-table td { padding: 6px 4px; text-align: right; border-top: 1px solid var(--border); }
+.wk-mon-table th:first-child { text-align: left; font-weight: 600; color: var(--text-light); }
+.wk-mon-table thead th { border-top: 0; font-size: 0.75rem; color: var(--text-light); font-weight: 600; }
 .wk-km-best { display: flex; flex-direction: column; gap: 2px; font-size: 0.85rem; color: var(--text-light); margin: 6px 0 4px; }
 .wk-km-best b { color: var(--text); }
 

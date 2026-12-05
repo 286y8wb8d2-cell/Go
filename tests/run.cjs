@@ -262,9 +262,36 @@ async function testOffline(browser) {
   await ctx.close();
 }
 
+// ---------------------------------------------
+// 9. 운동 앱: 기록 탭 월간 리포트 (최근 6개월 막대 + 이번 달 vs 지난달)
+// ---------------------------------------------
+async function testWorkoutMonthly(browser) {
+  const page = await newPage(browser);
+  await page.goto(BASE.replace("index.html", "workout/index.html"));
+  await page.evaluate(() => {
+    const now = new Date();
+    const key = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    const log = {};
+    for (let i = 0; i < 6; i++) log[key(new Date(now.getFullYear(), now.getMonth() - 1, 1 + i * 3))] = i % 2 ? "upper" : "easy";
+    log[key(new Date(now.getFullYear(), now.getMonth(), 1))] = "lower";
+    localStorage.setItem("workout-state", JSON.stringify({ firstWeek: null, lsdDay: 5, weeks: {}, log: log, profile: WK_PROFILE_DEFAULT }));
+  });
+  await page.reload();
+  await page.waitForTimeout(1200);
+  await page.click('button[data-tab="log"]');
+  await page.waitForTimeout(500);
+  const card = await page.$("#wk-monthly");
+  check("운동 월간 리포트: 보임", card && !(await card.evaluate((e) => e.hidden)));
+  check("운동 월간 리포트: 막대 6개", (await page.$$("#wk-monthly .wk-mon-bar")).length === 6);
+  const rows = await page.$$eval("#wk-monthly tbody tr", (r) => r.map((x) => x.textContent));
+  check("운동 월간 리포트: 지난달 6일·이번 달 1일", /6일/.test(rows[0]) && /1일/.test(rows[0]), rows.join(" / "));
+  check("운동 월간 리포트: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
+  await page.context().close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

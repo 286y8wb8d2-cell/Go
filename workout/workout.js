@@ -638,6 +638,7 @@ function wkRenderSession(week) {
 
 function wkRenderHistory() {
   wkRenderStats();
+  wkRenderMonthly();
   wkRenderRunLog();
   const ul = document.getElementById("wk-history");
   ul.innerHTML = "";
@@ -1064,6 +1065,65 @@ function wkRenderStats() {
   box.innerHTML = `<div class="wk-stat"><b>${month}</b><span>이번 달 운동</span></div>
     <div class="wk-stat"><b>${streak}<small>주</small></b><span>연속 목표 달성</span></div>
     <div class="wk-stat"><b>${Math.round(km * 10) / 10}<small>km</small></b><span>이번 달 러닝</span></div>`;
+}
+
+// ---------- 기록 탭: 월간 리포트 (최근 6개월 운동한 날 + 이번 달 vs 지난달) ----------
+const WK_MON_RUN = ["runQ", "easy", "lsd", "combo", "recovery"];
+const WK_MON_STR = ["upper", "upperB", "lower", "full", "indoor"];
+function wkMonthSummary(ym) {
+  const log = wkState.log || {};
+  const days = Object.keys(log).filter((k) => k.slice(0, 7) === ym);
+  return {
+    ym: ym,
+    days: days.length,
+    runs: days.filter((k) => WK_MON_RUN.indexOf(log[k]) >= 0).length,
+    strength: days.filter((k) => WK_MON_STR.indexOf(log[k]) >= 0).length,
+    km: Math.round(wkKmList().filter((r) => r.d.slice(0, 7) === ym).reduce((a, r) => a + r.km, 0) * 10) / 10,
+  };
+}
+
+function wkRenderMonthly() {
+  const card = document.getElementById("wk-monthly");
+  if (!card) return;
+  const months = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(wkNow.getFullYear(), wkNow.getMonth() - i, 1);
+    months.push(wkMonthSummary(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0")));
+  }
+  const total = months.reduce((a, m) => a + m.days, 0);
+  card.hidden = total === 0;
+  if (!total) return;
+  const cur = months[5];
+  const prev = months[4];
+  // 이번 달은 아직 진행 중이라, 지난달도 같은 날짜까지만 세어 비교
+  const today = wkNow.getDate();
+  const prevSame = Object.keys(wkState.log || {}).filter((k) => k.slice(0, 7) === prev.ym && Number(k.slice(8, 10)) <= today).length;
+  const diff = cur.days - prevSame;
+  const W = 320;
+  const H = 140;
+  const top = 18;
+  const bot = 22;
+  const bw = W / months.length;
+  const max = Math.max(8, ...months.map((m) => m.days));
+  const bars = months.map((m, i) => {
+    const h = ((H - top - bot) * m.days) / max;
+    const x = i * bw + bw * 0.2;
+    const y = H - bot - h;
+    return `<rect x="${x}" y="${y}" width="${bw * 0.6}" height="${Math.max(h, m.days ? 2 : 0)}" rx="4" class="wk-mon-bar${i === 5 ? " cur" : ""}"><title>${Number(m.ym.slice(5))}월 ${m.days}일</title></rect>` +
+      (m.days ? `<text x="${x + bw * 0.3}" y="${y - 5}" class="wk-chart-label" text-anchor="middle">${m.days}</text>` : "") +
+      `<text x="${x + bw * 0.3}" y="${H - 6}" class="wk-chart-ax" text-anchor="middle">${Number(m.ym.slice(5))}월</text>`;
+  }).join("");
+  const sign = (n) => (n > 0 ? "+" + n : String(n));
+  const head = prevSame || prev.days
+    ? `이번 달 <b>${cur.days}일</b> 운동했어요. 지난달 같은 기간(1~${today}일)${diff === 0 ? "과 같아요." : `보다 <b class="${diff > 0 ? "wk-up" : "wk-down"}">${sign(diff)}일</b>`}`
+    : `이번 달 <b>${cur.days}일</b> 운동했어요.`;
+  const row = (name, a, b, unit) => `<tr><th>${name}</th><td>${b}${unit}</td><td><b>${a}${unit}</b></td></tr>`;
+  card.innerHTML = `<h2>월간 리포트</h2>
+    <p class="wk-mon-head">${head}</p>
+    <svg class="wk-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="최근 6개월 운동한 날">${bars}</svg>
+    <table class="wk-mon-table"><thead><tr><th></th><th>지난달</th><th>이번 달</th></tr></thead><tbody>
+    ${row("운동한 날", cur.days, prev.days, "일")}${row("러닝", cur.runs, prev.runs, "회")}${row("근력", cur.strength, prev.strength, "회")}${row("달린 거리", cur.km, prev.km, "km")}
+    </tbody></table>`;
 }
 
 function wkRenderRunLog() {
