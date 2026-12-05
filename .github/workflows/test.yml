@@ -15,7 +15,7 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # 26.04는 Playwright가 아직 지원 안 함
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
