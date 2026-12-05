@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-version="2">
+<html lang="ko" data-version="3">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="웹 CAD">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <!-- ?v=숫자: 파일을 고칠 때마다 올림 (휴대폰 캐시 때문) -->
-  <link rel="stylesheet" href="cad.css?v=2">
+  <link rel="stylesheet" href="cad.css?v=3">
 </head>
 <body>
   <header class="top">
@@ -32,6 +32,13 @@
       <div class="canvas-wrap"><canvas id="cad-canvas"></canvas>
         <div id="cad-coords" class="coords"></div>
         <div id="cad-message" class="toast" hidden></div>
+        <div id="empty-card" class="empty-card" hidden>
+          <b>무엇부터 할까요?</b>
+          <button type="button" data-empty="example">📂 예제 도면 열어 보기</button>
+          <button type="button" data-empty="draw">✏️ 직접 그리기 (사각형부터)</button>
+          <button type="button" data-empty="ai">✨ AI에게 말로 부탁하기</button>
+          <button type="button" data-empty="open">📥 DXF·도면 파일 열기</button>
+        </div>
       </div>
       <div id="props" class="props" hidden></div>
       <div class="cmd">
@@ -42,24 +49,26 @@
           <button type="button" id="btn-esc" class="ghost">취소</button>
         </form>
       </div>
-      <div class="toolbar">
-        <button type="button" data-tool="select">선택</button>
-        <button type="button" data-tool="line">선</button>
-        <button type="button" data-tool="pline">폴리선</button>
-        <button type="button" data-tool="rect">사각형</button>
-        <button type="button" data-tool="circle">원</button>
-        <button type="button" data-tool="arc">호</button>
-        <button type="button" data-tool="text">글자</button>
-        <button type="button" data-tool="dim">치수</button>
-        <span class="sep"></span>
-        <button type="button" data-tool="move">이동</button>
-        <button type="button" data-tool="copy">복사</button>
-        <button type="button" data-tool="rotate">회전</button>
-        <button type="button" data-tool="scale">크기</button>
-        <button type="button" data-tool="mirror">대칭</button>
-        <button type="button" data-tool="offset">간격</button>
-        <button type="button" data-tool="dist">거리</button>
-        <button type="button" data-act="erase">지우기</button>
+      <div class="toolbar tools">
+        <span class="grp">그리기</span>
+        <button type="button" data-tool="select"><span class="ic">↖</span>선택</button>
+        <button type="button" data-tool="line"><span class="ic">╱</span>선</button>
+        <button type="button" data-tool="pline"><span class="ic">⌇</span>폴리선</button>
+        <button type="button" data-tool="rect"><span class="ic">▭</span>사각형</button>
+        <button type="button" data-tool="circle"><span class="ic">◯</span>원</button>
+        <button type="button" data-tool="arc"><span class="ic">◠</span>호</button>
+        <button type="button" data-tool="text"><span class="ic">T</span>글자</button>
+        <button type="button" data-tool="dim"><span class="ic">↔</span>치수</button>
+        <button type="button" data-tool="dimr"><span class="ic">⌀</span>Ø·R치수</button>
+        <span class="sep"></span><span class="grp">수정</span>
+        <button type="button" data-tool="move"><span class="ic">✥</span>이동</button>
+        <button type="button" data-tool="copy"><span class="ic">⧉</span>복사</button>
+        <button type="button" data-tool="rotate"><span class="ic">⟲</span>회전</button>
+        <button type="button" data-tool="scale"><span class="ic">⤢</span>크기</button>
+        <button type="button" data-tool="mirror"><span class="ic">⇋</span>대칭</button>
+        <button type="button" data-tool="offset"><span class="ic">⫴</span>간격</button>
+        <button type="button" data-tool="dist"><span class="ic">📏</span>거리</button>
+        <button type="button" data-act="erase"><span class="ic">✕</span>지우기</button>
       </div>
       <div class="toolbar small">
         <button type="button" data-act="undo">↶ 되돌리기</button>
@@ -83,7 +92,9 @@
         <button type="button" data-v3="top">위</button>
         <button type="button" data-v3="front">앞</button>
         <button type="button" data-v3="right">오른쪽</button>
-        <button type="button" data-act="stl">STL 저장</button>
+        <span class="sep"></span>
+        <button type="button" data-file="step">STEP 저장</button>
+        <button type="button" data-file="stl">STL</button>
       </div>
       <p class="hint">닫힌 도형(사각형·원·닫힌 폴리선)을 선택하고 <b>높이</b>를 넣으면 입체가 돼요. 높이 있는 판 안의 높이 없는 원은 구멍이 됩니다.</p>
     </section>
@@ -120,6 +131,12 @@
       </form>
       <div class="canvas-wrap"><canvas id="sim-canvas"></canvas></div>
       <p id="sim-stats" class="stats"></p>
+      <div class="toolbar small">
+        <span class="grp">결과 저장</span>
+        <button type="button" data-simx="vtk">VTK (ParaView)</button>
+        <button type="button" data-simx="csv">CSV (엑셀)</button>
+        <button type="button" data-simx="png">그림 PNG</button>
+      </div>
       <p id="sim-help" class="hint"></p>
     </section>
   </main>
@@ -165,26 +182,60 @@
   <aside id="menu" class="sheet menu" hidden>
     <div class="sheet-head"><b>파일</b><span class="grow"></span><button type="button" class="icon" data-close="menu">✕</button></div>
     <div class="menu-body">
-      <label class="row">도면 이름 <input id="doc-name"></label>
-      <div class="grid2">
-        <button type="button" data-file="new">새 도면</button>
-        <button type="button" data-file="open">열기 (JSON·DXF)</button>
-        <button type="button" data-file="json">도면 파일 저장</button>
-        <button type="button" data-file="dxf">DXF 내보내기</button>
-        <button type="button" data-file="svg">SVG 내보내기</button>
-        <button type="button" data-file="stl">STL 내보내기</button>
+      <div class="grid3">
+        <button type="button" data-file="new">📄 새 도면</button>
+        <button type="button" data-file="open">📥 열기</button>
+        <button type="button" data-file="json">💾 저장</button>
       </div>
-      <h3>PDF 출력</h3>
-      <div class="row3">
-        <select id="pdf-paper"><option>A4</option><option>A3</option><option>A2</option><option>A1</option></select>
-        <select id="pdf-orient"><option value="landscape">가로</option><option value="portrait">세로</option></select>
-        <select id="pdf-scale"><option value="0">축척 자동</option><option value="1">1:1</option><option value="0.5">1:2</option><option value="0.2">1:5</option><option value="0.1">1:10</option><option value="0.05">1:20</option><option value="0.02">1:50</option><option value="0.01">1:100</option><option value="2">2:1</option></select>
-        <label class="chk"><input type="checkbox" id="pdf-mono"> 흑백</label>
+      <p class="hint small-hint">열기: 도면 파일(.json) · DXF(오토캐드 등에서 DXF로 저장한 것). 저장: 이 앱에서 다시 열 수 있는 원본(.json)</p>
+
+      <h3>도면 정보 <small>(PDF 표제란에 들어가요)</small></h3>
+      <div class="meta-grid">
+        <label class="wide">도면 이름<input id="doc-name"></label>
+        <label>도면번호<input data-meta="number" placeholder="예: WC-001"></label>
+        <label>재질<input data-meta="material" placeholder="예: SS400"></label>
+        <label>작성자<input data-meta="author"></label>
+        <label>비고<input data-meta="note" placeholder="예: 모서리 C1"></label>
       </div>
-      <button type="button" data-file="pdf" class="wide">PDF 만들기</button>
+
+      <h3>내보내기 <small>(어떤 프로그램에서 열지 골라요)</small></h3>
+      <div class="export-card">
+        <div><b>PDF 도면</b><span>인쇄 · 결재 · 카톡/메일 공유</span></div>
+        <div class="row3">
+          <select id="pdf-paper"><option>A4</option><option>A3</option><option>A2</option><option>A1</option></select>
+          <select id="pdf-orient"><option value="landscape">가로</option><option value="portrait">세로</option></select>
+          <select id="pdf-scale"><option value="0">축척 자동</option><option value="1">1:1</option><option value="0.5">1:2</option><option value="0.2">1:5</option><option value="0.1">1:10</option><option value="0.05">1:20</option><option value="0.02">1:50</option><option value="0.01">1:100</option><option value="2">2:1</option></select>
+          <label class="chk"><input type="checkbox" id="pdf-mono"> 흑백</label>
+        </div>
+        <button type="button" data-file="pdf" class="go">PDF 만들기</button>
+      </div>
+      <div class="export-card">
+        <div><b>DXF · 2D 도면</b><span>AutoCAD · AutoCAD LT · LibreCAD · DraftSight · BricsCAD · ZWCAD · 캐디안</span></div>
+        <label class="chk"><input type="checkbox" id="dxf-3d"> 3D 입체도 면으로 같이 넣기</label>
+        <button type="button" data-file="dxf" class="go">DXF 저장</button>
+      </div>
+      <div class="export-card">
+        <div><b>STEP · 3D 솔리드</b><span>SolidWorks · Inventor · Fusion 360 · CATIA · NX · FreeCAD · Ansys(Maxwell·Fluent 형상) · AutoCAD(IMPORT)</span></div>
+        <button type="button" data-file="step" class="go">STEP 저장</button>
+      </div>
+      <div class="grid3">
+        <button type="button" data-file="stl" title="3D 프린터">STL<small>3D 프린터</small></button>
+        <button type="button" data-file="obj" title="Blender 등">OBJ<small>렌더링·Blender</small></button>
+        <button type="button" data-file="svg" title="웹·일러스트">SVG<small>웹·일러스트</small></button>
+      </div>
+      <details class="faq">
+        <summary>DWG · DWF로는 저장 안 되나요?</summary>
+        <p><b>DWG</b>는 오토데스크가 공개하지 않은 형식이라, 앱에서 직접 만들면 오토캐드가 손상된 파일로 볼 위험이 있어요. 대신 오토데스크가 공개한 교환 형식인 <b>DXF</b>로 저장하면 오토캐드에서 바로 열려요.
+        DWG가 꼭 필요하면 오토캐드에서 DXF를 열고 <b>다른 이름으로 저장 → DWG</b>를 누르거나, 무료 프로그램 <b>ODA File Converter</b>(컴퓨터용)로 한 번에 바꿀 수 있어요.</p>
+        <p><b>DWF</b>는 보기·검토용 형식인데 요즘은 PDF로 대신하는 경우가 많아요. 이 앱의 PDF는 축척이 맞는 벡터 도면이라 확대해도 선이 깨지지 않아요.</p>
+        <p><b>해석 결과</b>는 해석 탭 아래의 <b>VTK</b>(ParaView에서 열기)와 <b>CSV</b>(엑셀·MATLAB·Python)로 저장해요. Ansys 같은 해석 프로그램에서 다시 계산하려면 <b>STEP</b>(3D)이나 <b>DXF</b>(2D)로 형상을 넘기면 돼요.</p>
+      </details>
+
       <h3>층 (레이어)</h3>
       <div id="layers"></div>
       <form id="layer-form" class="row3"><input id="layer-name" placeholder="새 층 이름"><input id="layer-color" type="color" value="#2a78d6"><button type="submit">추가</button></form>
+      <button type="button" id="layer-preset" class="ghost wide-ghost">기계 도면 기본 층 만들기 (외형선·중심선·숨은선·치수·글자)</button>
+
       <h3>예제 도면</h3>
       <div class="grid2">
         <button type="button" data-example="plate">구멍 뚫린 판 (3D)</button>
@@ -195,21 +246,22 @@
         <button type="button" data-example="room">방 평면도</button>
       </div>
       <h3>명령어</h3>
-      <p class="hint">L 선 · PL 폴리선 · REC 사각형 · C 원 · A 호 · T 글자 · DIM 치수 · M 이동 · CO 복사 · RO 회전 · SC 크기 · MI 대칭 · O 간격 · DI 거리 · E 지우기 · Z 전체 보기 · U 되돌리기<br>
+      <p class="hint">L 선 · PL 폴리선 · REC 사각형 · C 원 · A 호 · T 글자 · DIM 치수 · DDI Ø치수 · M 이동 · CO 복사 · RO 회전 · SC 크기 · MI 대칭 · O 간격 · DI 거리 · E 지우기 · Z 전체 보기 · U 되돌리기<br>
       좌표: <b>100,50</b> 절대 · <b>@100,0</b> 상대 · <b>@80&lt;30</b> 거리&lt;각도 · 숫자만 = 커서 방향으로 그 거리<br>
       손가락 둘로 확대·이동, 컴퓨터는 휠·오른쪽 끌기.</p>
-      <p class="hint ver">웹 CAD v2 · 데이터는 이 기기에만 저장돼요</p>
+      <p class="hint ver">웹 CAD v3 · 데이터는 이 기기에만 저장돼요</p>
       <input id="file-open" type="file" accept=".json,.dxf,application/json" hidden>
     </div>
   </aside>
 
-  <script src="vendor/three.min.js?v=2"></script>
-  <script src="core.js?v=2"></script>
-  <script src="view2d.js?v=2"></script>
-  <script src="export.js?v=2"></script>
-  <script src="view3d.js?v=2"></script>
-  <script src="sim.js?v=2"></script>
-  <script src="ai.js?v=2"></script>
-  <script src="app.js?v=2"></script>
+  <script src="vendor/three.min.js?v=3"></script>
+  <script src="core.js?v=3"></script>
+  <script src="view2d.js?v=3"></script>
+  <script src="export.js?v=3"></script>
+  <script src="view3d.js?v=3"></script>
+  <script src="step.js?v=3"></script>
+  <script src="sim.js?v=3"></script>
+  <script src="ai.js?v=3"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

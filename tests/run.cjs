@@ -371,10 +371,37 @@ async function testCad(browser) {
   await page.waitForTimeout(300);
   const tris = await page.evaluate(() => CAD.makeStl().triangles);
   check("CAD: 3D 입체 → STL", tris > 50, String(tris));
+  check("CAD: 예제를 열면 빈 화면 안내 숨김", await page.evaluate(() => { const e = document.querySelector(".empty-card"); return !e || e.hidden || getComputedStyle(e).display === "none"; }));
+  const v3 = await page.evaluate(() => {
+    CAD.state.doc.meta = { number: "A-001", material: "SS400", author: "test", note: "" };
+    const c = CAD.state.doc.entities.find((e) => e.type === "circle");
+    CAD.add({ type: "dimdia", cx: c.cx, cy: c.cy, r: c.r, ang: 45 });
+    const l = CAD.state.doc.layers[0]; l.lt = "center";
+    const dxf = CAD.makeDxf();
+    const dxf3 = CAD.makeDxf({ with3d: true });
+    const step = CAD.makeStep("plate");
+    const obj = CAD.makeObj();
+    const pdf = CAD.makePdf({ paper: "A4" });
+    const pdfText = Array.from(pdf.bytes.slice(0, 200000), (x) => String.fromCharCode(x)).join("");
+    delete l.lt;
+    return {
+      ltype: /\nLTYPE\r?\n/.test(dxf) && /\nCENTER\r?\n/.test(dxf), dia: dxf.indexOf("%%c") >= 0, face: /\n3DFACE\r?\n/.test(dxf3),
+      step: step.solids, brep: /MANIFOLD_SOLID_BREP/.test(step.text) && /CYLINDRICAL_SURFACE/.test(step.text) && /^ISO-10303-21;/.test(step.text),
+      obj: obj.triangles > 50 && /^v /m.test(obj.text) && /^f /m.test(obj.text), pdf: pdfText.indexOf("A-001") >= 0 && pdfText.indexOf("SS400") >= 0,
+    };
+  });
+  check("CAD: 지름 치수·선 종류 → DXF (LTYPE·%%c)", v3.ltype && v3.dia, JSON.stringify(v3));
+  check("CAD: DXF 3D 면 포함", v3.face);
+  check("CAD: STEP 솔리드 (원통면 포함)", v3.step >= 1 && v3.brep, JSON.stringify(v3));
+  check("CAD: OBJ", v3.obj);
+  check("CAD: PDF 표제란 (도면번호·재질)", v3.pdf);
   await page.click("#btn-menu");
   await page.click('[data-example="cap"]');
   const sim = await page.evaluate(() => CAD.simRunToEnd({ kind: "electro", res: 3000 }, 3000));
   check("CAD: 전기장 시뮬레이션 수렴", /수렴/.test(sim) && /100 V/.test(sim), sim);
+  const res = await page.evaluate(() => ({ vtk: CAD.simVtk(), csv: CAD.simCsv() }));
+  check("CAD: 결과 VTK (ParaView)", /^# vtk DataFile/.test(res.vtk) && /STRUCTURED_POINTS/.test(res.vtk) && /SCALARS potential/.test(res.vtk), res.vtk.slice(0, 200));
+  check("CAD: 결과 CSV (엑셀)", res.csv.split("\n").length > 100 && /x_mm/.test(res.csv.slice(0, 400)), res.csv.slice(0, 300));
   const cfd = await page.evaluate(() => { CAD.showView("sim"); return CAD.simRunToEnd({ kind: "cfd", res: 3000, re: 80 }, 1500); });
   check("CAD: 유체 시뮬레이션", /레이놀즈수/.test(cfd) && !/불안정/.test(cfd), cfd);
   // AI: 가짜 응답으로 도구 실행 흐름 확인

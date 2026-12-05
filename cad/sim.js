@@ -67,12 +67,12 @@
   // ---------- 포아송/라플라스 (전기·자기·열) ----------
   function setupField(kind, res, ambient) {
     const key = kind === "electro" ? "v" : kind === "magnet" ? "i" : "t";
-    const src = S.doc.entities.filter(function (e) { return CAD.layerVisible(e) && e[key] !== undefined && e.type !== "text" && e.type !== "dim"; });
+    const src = S.doc.entities.filter(function (e) { return CAD.layerVisible(e) && e[key] !== undefined && e.type !== "text" && !CAD.isDim(e); });
     if (!src.length) {
       const what = { electro: "전압(v)", magnet: "전류(i)", heat: "온도(t)" }[kind];
       throw new Error("도형에 " + what + " 값을 넣어 주세요. (도형 선택 → 속성)");
     }
-    const all = S.doc.entities.filter(function (e) { return CAD.layerVisible(e) && e.type !== "text" && e.type !== "dim"; });
+    const all = S.doc.entities.filter(function (e) { return CAD.layerVisible(e) && e.type !== "text" && !CAD.isDim(e); });
     const g = makeGrid(domain(all, kind), res);
     const N = g.nx * g.ny;
     const u = new Float64Array(N), fixed = new Uint8Array(N), f = new Float64Array(N);
@@ -238,7 +238,7 @@
 
   function setupCfd(res, Re, show) {
     const obs = S.doc.entities.filter(function (e) {
-      return CAD.layerVisible(e) && e.wall !== false && e.type !== "text" && e.type !== "dim";
+      return CAD.layerVisible(e) && e.wall !== false && e.type !== "text" && !CAD.isDim(e);
     });
     if (!obs.length) throw new Error("장애물이 될 도형(원·사각형·선 등)을 먼저 그려 주세요");
     const g = makeGrid(domain(obs, "cfd"), res);
@@ -451,6 +451,91 @@
     return text;
   }
 
+  // ---------- 결과 내보내기 ----------
+  // 칸마다 값 계산: [{name, unit, values}] + 벡터 하나
+  function resultFields(J) {
+    const g = J.g, nx = g.nx, ny = g.ny, N = nx * ny;
+    const sc = [], vec = { name: "", x: new Float64Array(N), y: new Float64Array(N) };
+    function grad(u, k, i, j) {
+      const il = Math.max(0, i - 1), ir = Math.min(nx - 1, i + 1), jd = Math.max(0, j - 1), ju = Math.min(ny - 1, j + 1);
+      return [(u[j * nx + ir] - u[j * nx + il]) / ((ir - il) * g.dx || 1), (u[ju * nx + i] - u[jd * nx + i]) / ((ju - jd) * g.dy || 1)];
+    }
+    if (J.kind === "cfd") {
+      const speed = new Float64Array(N), press = new Float64Array(N), vort = new Float64Array(N), solid = new Float64Array(N);
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const k = j * nx + i;
+        solid[k] = J.solid[k];
+        if (J.solid[k]) continue;
+        vec.x[k] = J.ux[k] / J.u0; vec.y[k] = J.uy[k] / J.u0;
+        speed[k] = Math.hypot(vec.x[k], vec.y[k]);
+        press[k] = ((J.rho[k] - 1) / 3) / (0.5 * J.u0 * J.u0); // 압력계수 Cp
+        if (i > 0 && i < nx - 1 && j > 0 && j < ny - 1) vort[k] = ((J.uy[k + 1] - J.uy[k - 1]) / (2 * g.dx) - (J.ux[k + nx] - J.ux[k - nx]) / (2 * g.dy)) / J.u0;
+      }
+      sc.push({ name: "speed_ratio", unit: "u/U∞", values: speed }, { name: "pressure_coeff", unit: "Cp", values: press }, { name: "vorticity", unit: "1/mm (÷U∞)", values: vort }, { name: "solid", unit: "1=장애물", values: solid });
+      vec.name = "velocity_ratio";
+    } else {
+      const u = J.u;
+      const names = { electro: ["potential", "V", "E_field", "V/mm"], heat: ["temperature", "°C", "heat_flow_dir", "°C/mm"], magnet: ["Az", "T·m", "B_field", "T"] }[J.kind];
+      const mag = new Float64Array(N);
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const k = j * nx + i, d = grad(u, k, i, j);
+        if (J.kind === "magnet") { vec.x[k] = d[1] * 1000; vec.y[k] = -d[0] * 1000; } // B = ∇×A (mm → m)
+        else { vec.x[k] = -d[0]; vec.y[k] = -d[1]; }
+        mag[k] = Math.hypot(vec.x[k], vec.y[k]);
+      }
+      sc.push({ name: names[0], unit: names[1], values: u }, { name: names[2] + "_magnitude", unit: names[3], values: mag });
+      vec.name = names[2];
+    }
+    return { sc: sc, vec: vec };
+  }
+
+  function makeVtk(J) {
+    const g = J.g, F = resultFields(J);
+    const out = ["# vtk DataFile Version 3.0", "web-cad " + J.kind + " result (mm)", "ASCII", "DATASET STRUCTURED_POINTS",
+      "DIMENSIONS " + g.nx + " " + g.ny + " 1", "ORIGIN " + (g.x0 + g.dx / 2) + " " + (g.y0 + g.dy / 2) + " 0", "SPACING " + g.dx + " " + g.dy + " 1",
+      "POINT_DATA " + g.nx * g.ny];
+    const f = function (v) { return isFinite(v) ? Number(v.toPrecision(6)) : 0; };
+    F.sc.forEach(function (c) {
+      out.push("SCALARS " + c.name + " float 1", "LOOKUP_TABLE default");
+      const row = [];
+      for (let k = 0; k < c.values.length; k++) row.push(f(c.values[k]));
+      out.push(row.join("\n"));
+    });
+    out.push("VECTORS " + F.vec.name + " float");
+    const rows = [];
+    for (let k = 0; k < F.vec.x.length; k++) rows.push(f(F.vec.x[k]) + " " + f(F.vec.y[k]) + " 0");
+    out.push(rows.join("\n"));
+    return out.join("\n") + "\n";
+  }
+
+  function makeCsv(J) {
+    const g = J.g, F = resultFields(J);
+    const head = ["x_mm", "y_mm"].concat(F.sc.map(function (c) { return c.name + " [" + c.unit + "]"; }), [F.vec.name + "_x", F.vec.name + "_y"]);
+    const out = ["# " + statsText(J).replace(/\n/g, " "), head.join(",")];
+    for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+      const k = j * g.nx + i, p = cellXY(g, i, j);
+      const row = [p[0].toFixed(4), p[1].toFixed(4)];
+      F.sc.forEach(function (c) { row.push(Number(c.values[k].toPrecision(6))); });
+      row.push(Number(F.vec.x[k].toPrecision(6)), Number(F.vec.y[k].toPrecision(6)));
+      out.push(row.join(","));
+    }
+    return "\ufeff" + out.join("\n") + "\n"; // 엑셀에서 한글이 안 깨지게 BOM
+  }
+
+  function exportResult(format) {
+    if (!job) { CAD.message("먼저 시뮬레이션을 실행하세요"); return false; }
+    const base = CAD.safeName() + "-" + job.kind;
+    if (format === "vtk") CAD.download(base + ".vtk", makeVtk(job), "text/plain");
+    else if (format === "csv") CAD.download(base + ".csv", makeCsv(job), "text/csv");
+    else if (format === "png") {
+      const bin = atob(canvas.toDataURL("image/png").split(",")[1]);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      CAD.download(base + ".png", new Blob([bytes], { type: "image/png" }));
+    }
+    return true;
+  }
+
   function resize() {
     if (!canvas) return;
     const r = canvas.parentElement.getBoundingClientRect();
@@ -474,6 +559,9 @@
     simRunToEnd: runToEnd,
     simResize: resize,
     simJob: function () { return job; },
+    simExport: exportResult,
+    simVtk: function () { return job ? makeVtk(job) : null; },
+    simCsv: function () { return job ? makeCsv(job) : null; },
     simSnapshot: function () { return canvas ? canvas.toDataURL("image/png") : null; },
   });
 })();

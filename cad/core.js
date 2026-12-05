@@ -3,6 +3,8 @@
 // - 단위: mm, 좌표: 오른쪽이 +x, 위쪽이 +y (오토캐드와 같음)
 // - 도형 종류: line, rect, circle, arc, polyline, text, dim
 // - 도형마다 붙일 수 있는 값: layer(층), height(3D 높이), z(바닥 높이),
+//   (지름 치수 dimdia, 반지름 치수 dimrad: cx,cy,r,ang — 원 중심·반지름·지시선 각도)
+//   층에는 선 종류 lt: "continuous"(실선) · "center"(중심선) · "hidden"(숨은선) · "phantom"(가상선)
 //   v(전압, 전기장), i(전류 A, 자기장), t(온도, 열), wall(false면 유체 시뮬레이션에서 장애물 아님)
 // =============================================
 window.CAD = window.CAD || {};
@@ -18,6 +20,7 @@ window.CAD = window.CAD || {};
       name: "새 도면",
       layers: [{ name: "0", color: "#888888" }],
       current: "0",
+      meta: { number: "", author: "", material: "", note: "" }, // 표제란 정보
       entities: [],
       nextId: 1,
     };
@@ -35,7 +38,10 @@ window.CAD = window.CAD || {};
   function load() {
     try {
       const d = JSON.parse(localStorage.getItem(STORE_KEY));
-      if (d && Array.isArray(d.entities)) return d;
+      if (d && Array.isArray(d.entities)) {
+        d.meta = Object.assign({ number: "", author: "", material: "", note: "" }, d.meta || {});
+        return d;
+      }
     } catch (e) {}
     return null;
   }
@@ -86,6 +92,8 @@ window.CAD = window.CAD || {};
     arc: ["cx", "cy", "r", "a1", "a2"],
     text: ["x", "y", "size"],
     dim: ["x1", "y1", "x2", "y2", "off"],
+    dimdia: ["cx", "cy", "r", "ang"],
+    dimrad: ["cx", "cy", "r", "ang"],
     polyline: [],
   };
 
@@ -97,6 +105,7 @@ window.CAD = window.CAD || {};
       let v = src[k];
       if (v === undefined && k === "size") v = 5;
       if (v === undefined && k === "off") v = 10;
+      if (v === undefined && k === "ang") v = 45;
       v = Number(v);
       if (!isFinite(v)) throw new Error(src.type + "의 " + k + " 값이 숫자가 아님");
       e[k] = v;
@@ -106,7 +115,7 @@ window.CAD = window.CAD || {};
       if (e.w < 0) { e.x += e.w; e.w = -e.w; }
       if (e.h < 0) { e.y += e.h; e.h = -e.h; }
     }
-    if ((src.type === "circle" || src.type === "arc") && !(e.r > 0)) throw new Error("반지름은 0보다 커야 함");
+    if ((src.type === "circle" || src.type === "arc" || src.type === "dimdia" || src.type === "dimrad") && !(e.r > 0)) throw new Error("반지름은 0보다 커야 함");
     if (src.type === "polyline") {
       if (!Array.isArray(src.pts) || src.pts.length < 2) throw new Error("polyline은 점이 2개 이상 필요");
       e.pts = src.pts.map(function (p) {
@@ -158,6 +167,16 @@ window.CAD = window.CAD || {};
       return l.name === name;
     });
   }
+  function isDim(e) {
+    return e.type === "dim" || e.type === "dimdia" || e.type === "dimrad";
+  }
+
+  const LINETYPES = { continuous: "실선", center: "중심선", hidden: "숨은선", phantom: "가상선" };
+  function layerLinetype(e) {
+    const l = layerByName(e.layer);
+    return (l && LINETYPES[l.lt] && l.lt) || "continuous";
+  }
+
   function addLayer(name, color) {
     name = String(name || "").trim();
     if (!name) throw new Error("층 이름이 비었음");
@@ -204,6 +223,7 @@ window.CAD = window.CAD || {};
       return out;
     }
     if (e.type === "line" || e.type === "dim") return [[e.x1, e.y1], [e.x2, e.y2]];
+    if (e.type === "dimdia" || e.type === "dimrad") { const g = radGeometry(e); return [g.start, g.end]; }
     return [];
   }
 
@@ -252,6 +272,11 @@ window.CAD = window.CAD || {};
     switch (e.type) {
       case "line":
         return segDist(x, y, e.x1, e.y1, e.x2, e.y2);
+      case "dimdia":
+      case "dimrad": {
+        const g = radGeometry(e);
+        return segDist(x, y, g.start[0], g.start[1], g.end[0], g.end[1]);
+      }
       case "dim": {
         const g = dimGeometry(e);
         return Math.min(segDist(x, y, g.a[0], g.a[1], g.b[0], g.b[1]), Math.hypot(x - g.mid[0], y - g.mid[1]));
@@ -289,6 +314,22 @@ window.CAD = window.CAD || {};
     let ang = (Math.atan2(dy, dx) * 180) / Math.PI;
     if (ang > 90 || ang <= -90) ang += 180; // 글자가 거꾸로 서지 않게
     return { a: a, b: b, nx: nx, ny: ny, len: Math.hypot(dx, dy), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], angle: ang };
+  }
+
+  // 지름/반지름 치수: 중심에서 ang 방향으로 지시선, 원 밖으로 조금 나와서 글자
+  function radGeometry(e) {
+    const a = (e.ang * Math.PI) / 180, ux = Math.cos(a), uy = Math.sin(a);
+    const dia = e.type === "dimdia";
+    const out = Math.max(e.r * 0.35, 3);
+    return {
+      ux: ux, uy: uy, dia: dia,
+      start: dia ? [e.cx - e.r * ux, e.cy - e.r * uy] : [e.cx, e.cy],
+      tip: [e.cx + e.r * ux, e.cy + e.r * uy],
+      tail: dia ? [e.cx - e.r * ux, e.cy - e.r * uy] : null,
+      end: [e.cx + (e.r + out) * ux, e.cy + (e.r + out) * uy],
+      label: (dia ? "Ø" : "R") + fmt(dia ? e.r * 2 : e.r),
+      right: ux >= 0,
+    };
   }
 
   function fmt(n) {
@@ -361,6 +402,9 @@ window.CAD = window.CAD || {};
       case "dim":
         p(e.x1, e.y1, "end"); p(e.x2, e.y2, "end");
         break;
+      case "dimdia":
+      case "dimrad":
+        break;
     }
     return out;
   }
@@ -391,6 +435,14 @@ window.CAD = window.CAD || {};
           delete e.x; delete e.y; delete e.w; delete e.h;
           e.type = "polyline"; e.pts = pts; e.closed = true;
         }
+        break;
+      }
+      case "dimdia":
+      case "dimrad": {
+        const c = tp(e.cx, e.cy), t = tp(e.cx + e.r * Math.cos((e.ang * Math.PI) / 180), e.cy + e.r * Math.sin((e.ang * Math.PI) / 180));
+        e.cx = c[0]; e.cy = c[1];
+        if (scale) e.r *= scale.s;
+        e.ang = (Math.atan2(t[1] - c[1], t[0] - c[0]) * 180) / Math.PI;
         break;
       }
       case "circle":
@@ -483,6 +535,7 @@ window.CAD = window.CAD || {};
     state.doc = Object.assign(newDoc(), d);
     if (!state.doc.layers.length) state.doc.layers = [{ name: "0", color: "#888888" }];
     if (!layerByName(state.doc.current)) state.doc.current = state.doc.layers[0].name;
+    state.doc.meta = Object.assign({ number: "", author: "", material: "", note: "" }, state.doc.meta || {});
     let maxId = 0;
     state.doc.entities.forEach(function (e) {
       if (!e.id) e.id = ++maxId + 100000;
@@ -514,6 +567,10 @@ window.CAD = window.CAD || {};
     pointInside: pointInside,
     distance: distance,
     dimGeometry: dimGeometry,
+    radGeometry: radGeometry,
+    isDim: isDim,
+    LINETYPES: LINETYPES,
+    layerLinetype: layerLinetype,
     fmt: fmt,
     bbox: bbox,
     extents: extents,

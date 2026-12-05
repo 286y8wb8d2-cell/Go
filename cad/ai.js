@@ -35,7 +35,10 @@
     "## 도면 규칙",
     "- 단위는 mm. 좌표계는 오른쪽이 +x, 위쪽이 +y (오토캐드와 같음). 각도는 도(°), +x축에서 반시계 방향이 +.",
     "- 도형: line(x1,y1,x2,y2) · rect(x,y=왼쪽 아래 모서리, w,h) · circle(cx,cy,r) · arc(cx,cy,r,a1,a2: a1에서 반시계로 a2까지) ·",
-    "  polyline(pts=[[x,y],...], closed) · text(x,y=글자 왼쪽 아래, text, size=글자 높이) · dim(x1,y1,x2,y2 두 점 사이 치수, off=치수선을 띄울 거리, 왼쪽(반시계 방향 법선)이 +).",
+    "  polyline(pts=[[x,y],...], closed) · text(x,y=글자 왼쪽 아래, text, size=글자 높이) · dim(x1,y1,x2,y2 두 점 사이 치수, off=치수선을 띄울 거리, 왼쪽(반시계 방향 법선)이 +) ·",
+    "  dimdia(cx,cy,r,ang: 원의 지름 치수 Ø, ang=지시선 각도) · dimrad(cx,cy,r,ang: 호·필렛의 반지름 치수 R).",
+    "- 층마다 선 종류(linetype): continuous 실선 · center 중심선(일점쇄선) · hidden 숨은선(파선) · phantom 가상선. 기계 도면은 외형선·중심선·숨은선·치수·글자 층으로 나누고 구멍·원에는 중심선을 그리세요.",
+    "- 도면 정보(표제란): set_drawing_info로 이름·도면번호·재질·작성자·비고를 넣을 수 있음.",
     "- 모든 도형에 layer(층 이름)를 줄 수 있음. 외곽선·중심선·치수·글자처럼 층을 나눠 쓰면 좋음.",
     "- 3D: 닫힌 도형(rect, circle, closed polyline)에 height(높이)를 주면 위로 밀어 올린 입체, z는 바닥 높이. 높이 있는 도형 안의 높이 없는 닫힌 도형은 구멍. 열린 선에 height를 주면 벽. (rect의 h는 세로 길이일 뿐 3D 높이가 아님)",
     "- 시뮬레이션 속성: v(전압 V, 정전기장), i(전류 A, 화면 밖으로 나오는 방향 +, 자기장), t(온도 °C, 열전도), wall=false(유체 해석에서 장애물 아님).",
@@ -54,9 +57,9 @@
   const ENTITY_SCHEMA = {
     type: "object",
     properties: {
-      type: { type: "string", enum: ["line", "rect", "circle", "arc", "polyline", "text", "dim"] },
+      type: { type: "string", enum: ["line", "rect", "circle", "arc", "polyline", "text", "dim", "dimdia", "dimrad"] },
       x1: NUM, y1: NUM, x2: NUM, y2: NUM, x: NUM, y: NUM, w: NUM, h: { type: "number", description: "rect의 세로 길이 (3D 높이가 아님)" },
-      cx: NUM, cy: NUM, r: NUM, a1: NUM, a2: NUM, off: NUM, size: NUM,
+      cx: NUM, cy: NUM, r: NUM, a1: NUM, a2: NUM, off: NUM, size: NUM, ang: { type: "number", description: "dimdia/dimrad 지시선 각도(도)" },
       pts: { type: "array", items: { type: "array", items: NUM } },
       closed: { type: "boolean" },
       text: { type: "string" },
@@ -112,11 +115,15 @@
     },
     {
       name: "set_layer",
-      description: "층을 만들거나 바꿉니다. color는 #rrggbb, current=true면 이후 새 도형의 기본 층, hidden=true면 숨김.",
-      input_schema: { type: "object", properties: { name: { type: "string" }, color: { type: "string" }, current: { type: "boolean" }, hidden: { type: "boolean" } }, required: ["name"] },
+      description: "층을 만들거나 바꿉니다. color는 #rrggbb, linetype은 선 종류, current=true면 이후 새 도형의 기본 층, hidden=true면 숨김.",
+      input_schema: { type: "object", properties: { name: { type: "string" }, color: { type: "string" }, linetype: { type: "string", enum: ["continuous", "center", "hidden", "phantom"] }, current: { type: "boolean" }, hidden: { type: "boolean" } }, required: ["name"] },
     },
     { name: "clear_drawing", description: "도면의 모든 도형을 지웁니다 (층은 남음). 새로 그릴 때만 쓰세요.", input_schema: { type: "object", properties: {} } },
-    { name: "set_drawing_name", description: "도면 이름(표제란에 들어감)을 정합니다.", input_schema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
+    {
+      name: "set_drawing_info",
+      description: "도면 정보(PDF 표제란)를 정합니다. 준 항목만 바뀜: name(도면 이름), number(도면번호), material(재질), author(작성자), note(비고).",
+      input_schema: { type: "object", properties: { name: { type: "string" }, number: { type: "string" }, material: { type: "string" }, author: { type: "string" }, note: { type: "string" } } },
+    },
     {
       name: "run_simulation",
       description: "2D 시뮬레이션을 실행하고 결과 숫자와 그림을 받습니다. kind: electro(정전기장, v 필요) · magnet(자기장, i 필요) · heat(열전도, t 필요) · cfd(유체). resolution=격자 칸 수(기본 12000), reynolds(cfd, 기본 100), show(cfd: speed|vort|press), ambient(heat 주변 온도, 기본 20).",
@@ -133,10 +140,10 @@
     },
     {
       name: "export_file",
-      description: "파일을 만들어 사용자 기기에 내려받게 합니다. format: pdf|dxf|svg|stl|json. pdf는 paper(A4|A3|A2|A1), orientation(landscape|portrait), mono(흑백).",
+      description: "파일을 만들어 사용자 기기에 내려받게 합니다. pdf(인쇄 도면: paper A4~A1, orientation, mono) · dxf(오토캐드 등 2D CAD, with3d=true면 3D 면 포함) · step(3D 솔리드: SolidWorks·Inventor·Fusion·FreeCAD) · stl(3D 프린터) · obj · svg · json(이 앱 원본) · vtk/csv(마지막 시뮬레이션 결과: ParaView·엑셀). DWG는 지원하지 않으니 DXF를 권하세요.",
       input_schema: {
         type: "object",
-        properties: { format: { type: "string", enum: ["pdf", "dxf", "svg", "stl", "json"] }, paper: { type: "string", enum: ["A4", "A3", "A2", "A1"] }, orientation: { type: "string", enum: ["landscape", "portrait"] }, mono: { type: "boolean" } },
+        properties: { format: { type: "string", enum: ["pdf", "dxf", "step", "svg", "stl", "obj", "json", "vtk", "csv"] }, with3d: { type: "boolean" }, paper: { type: "string", enum: ["A4", "A3", "A2", "A1"] }, orientation: { type: "string", enum: ["landscape", "portrait"] }, mono: { type: "boolean" } },
         required: ["format"],
       },
     },
@@ -250,6 +257,7 @@
       }
       case "set_layer": {
         const l = CAD.addLayer(input.name, input.color);
+        if (input.linetype && CAD.LINETYPES[input.linetype]) { if (input.linetype === "continuous") delete l.lt; else l.lt = input.linetype; }
         if (input.hidden !== undefined) l.hidden = Boolean(input.hidden);
         if (input.current) S.doc.current = l.name;
         CAD.changed();
@@ -260,10 +268,14 @@
         S.selection.clear();
         CAD.changed();
         return "모두 지웠어요";
-      case "set_drawing_name":
-        S.doc.name = String(input.name || "도면");
+      case "set_drawing_info":
+      case "set_drawing_name": {
+        if (input.name) S.doc.name = String(input.name);
+        S.doc.meta = S.doc.meta || {};
+        ["number", "material", "author", "note"].forEach(function (k) { if (input[k] !== undefined) S.doc.meta[k] = String(input[k]); });
         CAD.changed();
-        return "이름: " + S.doc.name;
+        return JSON.stringify({ name: S.doc.name, meta: S.doc.meta });
+      }
       case "run_simulation": {
         CAD.showView("sim");
         CAD.setSimForm && CAD.setSimForm(input);
@@ -276,7 +288,10 @@
       case "export_file": {
         const f = input.format;
         if (f === "pdf") { const r = CAD.exportPdf({ paper: input.paper, orientation: input.orientation, mono: input.mono }); return "PDF를 내려받게 했어요 (축척 " + r.label + ")"; }
-        if (f === "dxf") CAD.exportDxf();
+        if (f === "step") { const r = CAD.exportStep(); return r.solids ? "STEP 솔리드 " + r.solids + "개를 내려받게 했어요" : "높이 있는 닫힌 도형이 없어 STEP을 만들 수 없어요"; }
+        if (f === "vtk" || f === "csv") return CAD.simExport(f) ? f.toUpperCase() + " 결과 파일을 내려받게 했어요" : "먼저 시뮬레이션을 실행해야 해요";
+        if (f === "obj") { const r = CAD.makeObj(); if (!r.triangles) return "입체가 없어요"; CAD.download(CAD.safeName() + ".obj", r.text, "model/obj"); return "OBJ를 내려받게 했어요"; }
+        if (f === "dxf") CAD.exportDxf({ with3d: Boolean(input.with3d) });
         else if (f === "svg") CAD.exportSvg(input.mono);
         else if (f === "stl") CAD.exportStl();
         else if (f === "json") CAD.exportJson();
@@ -324,7 +339,7 @@
   const TOOL_LABEL = {
     get_drawing: "도면 읽는 중", look: "그림 확인", add_entities: "도형 추가", update_entities: "도형 수정", delete_entities: "도형 삭제",
     transform_entities: "도형 변형", set_layer: "층 설정", clear_drawing: "도면 비우기", set_drawing_name: "이름 정하기",
-    run_simulation: "시뮬레이션", show_view: "화면 전환", export_file: "파일 만들기",
+    run_simulation: "시뮬레이션", show_view: "화면 전환", export_file: "파일 만들기", set_drawing_info: "도면 정보",
   };
 
   async function send(text) {

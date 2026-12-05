@@ -19,7 +19,7 @@
   CAD.showView = showView;
 
   // ---------- 속성 창 (선택한 도형) ----------
-  const TYPE_NAME = { line: "선", rect: "사각형", circle: "원", arc: "호", polyline: "폴리선", text: "글자", dim: "치수" };
+  const TYPE_NAME = { line: "선", rect: "사각형", circle: "원", arc: "호", polyline: "폴리선", text: "글자", dim: "치수", dimdia: "지름 치수", dimrad: "반지름 치수" };
   const PROPS = [
     ["height", "높이", "3D"], ["z", "바닥", "3D"], ["v", "전압 V", "전기"], ["i", "전류 A", "자기"], ["t", "온도 °C", "열"],
   ];
@@ -60,7 +60,7 @@
   }
 
   function geomFields(e) {
-    const F = { line: ["x1", "y1", "x2", "y2"], rect: ["x", "y", "w", "h"], circle: ["cx", "cy", "r"], arc: ["cx", "cy", "r", "a1", "a2"], text: ["x", "y", "size"], dim: ["x1", "y1", "x2", "y2", "off"] }[e.type];
+    const F = { line: ["x1", "y1", "x2", "y2"], rect: ["x", "y", "w", "h"], circle: ["cx", "cy", "r"], arc: ["cx", "cy", "r", "a1", "a2"], text: ["x", "y", "size"], dim: ["x1", "y1", "x2", "y2", "off"], dimdia: ["cx", "cy", "r", "ang"], dimrad: ["cx", "cy", "r", "ang"] }[e.type];
     let html = "";
     (F || []).forEach(function (k) {
       html += "<label>" + k + '<input type="number" step="any" inputmode="decimal" data-geom="' + k + '" value="' + CAD.fmt(e[k]) + '"></label>';
@@ -102,6 +102,7 @@
       return '<div class="layer-row' + (S.doc.current === l.name ? " cur" : "") + '" data-i="' + i + '">' +
         '<input type="color" value="' + l.color + '" data-lcolor>' +
         '<button type="button" class="lname" data-lcur>' + esc(l.name) + " <small>(" + n + ")</small>" + (S.doc.current === l.name ? " ✓" : "") + "</button>" +
+        '<select data-llt>' + Object.keys(CAD.LINETYPES).map(function (k) { return '<option value="' + k + '"' + ((l.lt || "continuous") === k ? " selected" : "") + ">" + CAD.LINETYPES[k] + "</option>"; }).join("") + "</select>" +
         '<button type="button" data-lhide>' + (l.hidden ? "숨김" : "보임") + "</button>" +
         (S.doc.layers.length > 1 ? '<button type="button" data-ldel>삭제</button>' : "") + "</div>";
     }).join("");
@@ -124,10 +125,35 @@
     CAD.changed();
   });
   $("layers").addEventListener("change", function (ev) {
-    if (!ev.target.matches("[data-lcolor]")) return;
-    S.doc.layers[Number(ev.target.closest(".layer-row").dataset.i)].color = ev.target.value;
+    const row = ev.target.closest(".layer-row");
+    if (!row) return;
+    const l = S.doc.layers[Number(row.dataset.i)];
+    CAD.checkpoint();
+    if (ev.target.matches("[data-lcolor]")) l.color = ev.target.value;
+    else if (ev.target.matches("[data-llt]")) { if (ev.target.value === "continuous") delete l.lt; else l.lt = ev.target.value; }
+    else return;
     CAD.changed();
   });
+
+  // 기계 도면에서 흔히 쓰는 층 (KS/ISO 관례: 외형선 굵은 실선, 중심선 일점쇄선, 숨은선 파선)
+  const PRESET_LAYERS = [["외형선", "#cfcfcf", "continuous"], ["중심선", "#e34948", "center"], ["숨은선", "#eda100", "hidden"], ["치수", "#1baf7a", "continuous"], ["글자", "#2a78d6", "continuous"], ["가상선", "#e87ba4", "phantom"]];
+  function presetLayers() {
+    CAD.checkpoint();
+    PRESET_LAYERS.forEach(function (p) {
+      const l = CAD.addLayer(p[0], p[1]);
+      if (p[2] !== "continuous") l.lt = p[2];
+    });
+    S.doc.current = "외형선";
+    CAD.changed();
+    CAD.message("기계 도면 층을 만들었어요. 지금 층: 외형선");
+  }
+
+  // ---------- 빈 도면 안내 ----------
+  function renderEmpty() {
+    const card = $("empty-card");
+    if (card) card.hidden = S.doc.entities.length > 0 || emptyDismissed;
+  }
+  let emptyDismissed = false;
 
   // ---------- 예제 ----------
   const EXAMPLES = {
@@ -243,6 +269,7 @@
 
   function openMenu() {
     $("doc-name").value = S.doc.name || "";
+    document.querySelectorAll("[data-meta]").forEach(function (i) { i.value = (S.doc.meta || {})[i.dataset.meta] || ""; });
     renderLayers();
     $("menu").hidden = false;
   }
@@ -289,7 +316,9 @@
       closeSheets();
     } else if (a === "open") $("file-open").click();
     else if (a === "json") CAD.exportJson();
-    else if (a === "dxf") CAD.exportDxf();
+    else if (a === "dxf") CAD.exportDxf({ with3d: $("dxf-3d").checked });
+    else if (a === "step") { const r = CAD.exportStep(); if (r.solids) CAD.message("STEP 저장: 솔리드 " + r.solids + "개" + (r.skipped.length ? " (못 만든 것 " + r.skipped.length + "개)" : "")); }
+    else if (a === "obj") { const r = CAD.makeObj(); if (!r.triangles) CAD.message("입체가 없어요. 닫힌 도형에 높이를 넣어 주세요"); else CAD.download(CAD.safeName() + ".obj", r.text, "model/obj"); }
     else if (a === "svg") CAD.exportSvg($("pdf-mono").checked);
     else if (a === "stl") CAD.exportStl();
     else if (a === "pdf") {
@@ -374,9 +403,24 @@
       }
     });
     $("sim-stop").addEventListener("click", CAD.simStop);
+    document.querySelectorAll("[data-simx]").forEach(function (b) { b.addEventListener("click", function () { CAD.simExport(b.dataset.simx); }); });
+    document.querySelectorAll("[data-meta]").forEach(function (i) {
+      i.addEventListener("change", function () { S.doc.meta = S.doc.meta || {}; S.doc.meta[i.dataset.meta] = i.value.trim(); CAD.changed(); });
+    });
+    $("layer-preset").addEventListener("click", presetLayers);
+    document.querySelectorAll("[data-empty]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        const a = b.dataset.empty;
+        if (a === "example") { openMenu(); setTimeout(function () { const h = Array.from(document.querySelectorAll("#menu h3")).find(function (x) { return /예제/.test(x.textContent); }); if (h) h.scrollIntoView(); }, 50); }
+        if (a === "draw") { emptyDismissed = true; renderEmpty(); CAD.setTool("rect"); }
+        if (a === "ai") { emptyDismissed = true; renderEmpty(); toggleAi(true); }
+        if (a === "open") $("file-open").click();
+      });
+    });
 
     document.addEventListener("cad-changed", function () {
       renderProps();
+      renderEmpty();
       if (!$("menu").hidden) renderLayers();
     });
 
@@ -408,6 +452,7 @@
     bind();
     updateSimForm();
     renderProps();
+    renderEmpty();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

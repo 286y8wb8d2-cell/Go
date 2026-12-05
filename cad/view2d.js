@@ -96,11 +96,15 @@
     c.restore();
   }
 
+  // 선 종류 → 화면 점선 모양 (픽셀)
+  const DASH = { continuous: [], center: [16, 4, 3, 4], hidden: [6, 4], phantom: [16, 4, 3, 4, 3, 4] };
+  CAD.DASH = DASH;
+
   function drawEntity(c, e, tS, scale, color, selected, o) {
     c.strokeStyle = selected ? "#ffd84d" : color;
     c.fillStyle = selected ? "#ffd84d" : color;
     c.lineWidth = selected ? 2.2 : (o && o.lineWidth) || 1.4;
-    c.setLineDash(selected ? [6, 4] : []);
+    c.setLineDash(selected ? [6, 4] : CAD.isDim(e) || e.type === "text" ? [] : DASH[CAD.layerLinetype(e)]);
     c.beginPath();
     switch (e.type) {
       case "line": {
@@ -149,6 +153,10 @@
       case "dim":
         drawDim(c, e, tS, scale);
         break;
+      case "dimdia":
+      case "dimrad":
+        drawRadDim(c, e, tS);
+        break;
     }
     c.setLineDash([]);
   }
@@ -183,6 +191,31 @@
     c.textBaseline = "bottom";
     c.fillText(CAD.fmt(g.len), 0, -3);
     c.restore();
+  }
+
+  function arrowHead(c, p, ang, L) {
+    c.beginPath();
+    c.moveTo(p[0], p[1]);
+    c.lineTo(p[0] - L * Math.cos(ang - 0.3), p[1] - L * Math.sin(ang - 0.3));
+    c.lineTo(p[0] - L * Math.cos(ang + 0.3), p[1] - L * Math.sin(ang + 0.3));
+    c.closePath();
+    c.fill();
+  }
+
+  function drawRadDim(c, e, tS) {
+    const g = CAD.radGeometry(e);
+    const s0 = tS(g.start[0], g.start[1]), tip = tS(g.tip[0], g.tip[1]), end = tS(g.end[0], g.end[1]);
+    c.lineWidth = 1;
+    c.moveTo(s0[0], s0[1]); c.lineTo(end[0], end[1]);
+    c.stroke();
+    const ang = Math.atan2(tip[1] - s0[1], tip[0] - s0[0]);
+    arrowHead(c, tip, ang, 8);
+    if (g.dia) arrowHead(c, s0, ang + Math.PI, 8);
+    c.font = "12px -apple-system, sans-serif";
+    c.textBaseline = "middle";
+    c.textAlign = g.right ? "left" : "right";
+    c.fillText(g.label, end[0] + (g.right ? 4 : -4), end[1]);
+    c.textAlign = "left";
   }
 
   // ---------- 화면 그리기 ----------
@@ -278,12 +311,14 @@
   // 화면 안 한 점에서 가장 가까운 도형 (14px 안)
   function pick(sx, sy) {
     const w = toWorld(sx, sy);
-    let best = null, bd = 14 / view.scale;
+    const tol = 14 / view.scale;
+    let best = null, bd = tol;
     for (let i = S.doc.entities.length - 1; i >= 0; i--) {
       const e = S.doc.entities[i];
       if (!CAD.layerVisible(e)) continue;
       let d = CAD.distance(e, w[0], w[1]);
-      if (d > bd && CAD.isClosed(e) && CAD.pointInside(e, w[0], w[1]) && (e.height || e.v !== undefined || e.t !== undefined || e.i !== undefined)) d = bd * 0.99;
+      // 속이 칠해진 도형(높이·해석 값 있음)은 안쪽을 눌러도 잡히지만, 선 가까이 누른 다른 도형이 우선
+      if (d > tol && CAD.isClosed(e) && CAD.pointInside(e, w[0], w[1]) && (e.height || e.v !== undefined || e.t !== undefined || e.i !== undefined)) d = tol * 0.99;
       if (d < bd) { bd = d; best = e; }
     }
     return best;
@@ -518,6 +553,16 @@
         t.target = null; S.selection.clear(); t.prompt = "띄울 도형을 누르세요 (끝내려면 확인)";
       },
     },
+    dimr: {
+      label: "Ø치수", alias: ["DDI", "DIMDIA", "DRA", "DIMRAD", "DIA"],
+      start: function () { return { name: "dimr", prompt: "원이나 호를 누르세요 (누른 쪽으로 지시선)" }; },
+      point: function (t, p, sx, sy) {
+        const e = pick(sx, sy);
+        if (!e || (e.type !== "circle" && e.type !== "arc")) { message("원이나 호를 눌러 주세요"); return; }
+        const ang = (Math.atan2(p[1] - e.cy, p[0] - e.cx) * 180) / Math.PI;
+        CAD.add({ type: e.type === "circle" ? "dimdia" : "dimrad", cx: e.cx, cy: e.cy, r: e.r, ang: Math.round(ang), layer: dimLayer() });
+      },
+    },
     dist: {
       label: "거리", alias: ["DI", "DIST", "MEA"],
       start: function () { return { name: "dist", pts: [], prompt: "첫 점" }; },
@@ -538,10 +583,15 @@
   };
   CAD.TOOLS = TOOLS;
 
+  // 치수는 "치수" 층이 있으면 거기에
+  function dimLayer() {
+    return CAD.layerByName("치수") ? "치수" : S.doc.current;
+  }
+
   function dimFrom(a, b, p) {
     const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
     const off = ((p[0] - a[0]) * -dy + (p[1] - a[1]) * dx) / len;
-    return { type: "dim", x1: a[0], y1: a[1], x2: b[0], y2: b[1], off: off };
+    return { type: "dim", x1: a[0], y1: a[1], x2: b[0], y2: b[1], off: off, layer: dimLayer() };
   }
 
   function finishPline(t, closed) {

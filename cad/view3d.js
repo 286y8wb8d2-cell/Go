@@ -75,6 +75,9 @@
       g.translate(0, 0, e.z || 0);
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: color(e), roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide }));
       m.userData.id = e.id;
+      m.userData.layer = e.layer;
+      m.userData.entity = e;
+      m.userData.holes = sh.holes.length ? holes.filter(function (hl) { return contains(e, hl); }) : [];
       root.add(m);
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: 0x111111 }));
       root.add(edges);
@@ -93,13 +96,15 @@
       g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
       g.computeVertexNormals();
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: color(e), side: THREE.DoubleSide, roughness: 0.7 }));
+      m.userData.layer = e.layer;
+      m.userData.wall = true;
       root.add(m);
     });
     // 나머지는 바닥에 선으로
     list.forEach(function (e) {
       if (e.height > 0 || usedHoles.has(e.id) || e.type === "text") return;
       let pts;
-      if (e.type === "dim") return;
+      if (CAD.isDim(e)) return;
       pts = CAD.outline(e, 64);
       if (CAD.isClosed(e)) pts = pts.concat([pts[0]]);
       const g = new THREE.BufferGeometry().setFromPoints(pts.map(function (p) { return new THREE.Vector3(p[0], p[1], e.z || 0); }));
@@ -203,6 +208,44 @@
     render();
   }
 
+  // 입체를 삼각형 목록으로 (층별): DXF 3DFACE, OBJ 내보내기에 씀
+  function meshTriangles() {
+    if (!built) rebuild();
+    const out = [];
+    root.children.forEach(function (m) {
+      if (!m.isMesh) return;
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
+      const p = g.attributes.position;
+      const tris = [];
+      for (let i = 0; i < p.count; i += 3) {
+        tris.push([0, 1, 2].map(function (k) { return [p.getX(i + k), p.getY(i + k), p.getZ(i + k)]; }));
+      }
+      out.push({ layer: m.userData.layer || "0", tris: tris });
+    });
+    return out;
+  }
+
+  // 밀어 올린 입체 목록 (STEP 내보내기용): 외곽 도형 + 구멍 도형
+  function solidsList() {
+    if (!built) rebuild();
+    return root.children.filter(function (m) { return m.isMesh && m.userData.entity; }).map(function (m) {
+      return { e: m.userData.entity, holes: m.userData.holes || [] };
+    });
+  }
+
+  function makeObj() {
+    let out = "# web-cad OBJ (mm)\n", v = 0;
+    meshTriangles().forEach(function (m, i) {
+      out += "g " + String(m.layer).replace(/\s+/g, "_") + "_" + (i + 1) + "\n";
+      m.tris.forEach(function (t) {
+        t.forEach(function (p) { out += "v " + p[0].toFixed(4) + " " + p[1].toFixed(4) + " " + p[2].toFixed(4) + "\n"; });
+        out += "f " + (v + 1) + " " + (v + 2) + " " + (v + 3) + "\n";
+        v += 3;
+      });
+    });
+    return { text: out, triangles: v / 3 };
+  }
+
   function makeStl() {
     if (!built) rebuild();
     let out = "solid webcad\n";
@@ -238,6 +281,9 @@
     fit3d: fit,
     setView3d: setView,
     makeStl: makeStl,
+    makeObj: makeObj,
+    meshTriangles: meshTriangles,
+    solidsList: solidsList,
     snapshot3d: snapshot,
     exportStl: function () {
       const r = makeStl();
