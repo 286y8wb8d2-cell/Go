@@ -125,6 +125,11 @@ window.CAD = window.CAD || {};
         return [x, y];
       });
       e.closed = Boolean(src.closed);
+      // 곡선 구간: bulges[i] = 점 i → i+1 구간의 볼록 정도 (tan(호 각도/4), +면 반시계로 휨, 0은 직선)
+      // 점에 세 번째 값([x,y,b])으로 줘도 됨
+      let bl = Array.isArray(src.bulges) ? src.bulges : src.pts.map(function (p) { return Array.isArray(p) ? p[2] : p.b; });
+      bl = e.pts.map(function (_, i) { const v = Number(bl[i]); return isFinite(v) ? Math.max(-1e3, Math.min(1e3, v)) : 0; });
+      if (bl.some(function (v) { return Math.abs(v) > 1e-9; })) e.bulges = bl;
     }
     if (src.type === "text") e.text = String(src.text == null ? "" : src.text);
     ["height", "z", "v", "t", "i"].forEach(function (k) {
@@ -212,7 +217,7 @@ window.CAD = window.CAD || {};
       }
       return out;
     }
-    if (e.type === "polyline") return e.pts.slice();
+    if (e.type === "polyline") return hasBulge(e) ? polyPoints(e, seg) : e.pts.slice();
     if (e.type === "arc") {
       const n = seg || 32, out = [];
       const sweep = arcSweep(e);
@@ -225,6 +230,40 @@ window.CAD = window.CAD || {};
     if (e.type === "line" || e.type === "dim") return [[e.x1, e.y1], [e.x2, e.y2]];
     if (e.type === "dimdia" || e.type === "dimrad") { const g = radGeometry(e); return [g.start, g.end]; }
     return [];
+  }
+
+  function hasBulge(e) {
+    return e.type === "polyline" && Array.isArray(e.bulges) && e.bulges.some(function (b) { return b && Math.abs(b) > 1e-9; });
+  }
+  // 두 점과 bulge로 호 정보: 중심, 반지름, 시작 각(라디안), 휘는 각(라디안, +면 반시계)
+  function bulgeArc(a, b, bu) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy);
+    const sweep = 4 * Math.atan(bu);
+    const k = (1 - bu * bu) / (4 * bu); // 중심까지 = 현 길이 × k (현의 왼쪽)
+    const cx = (a[0] + b[0]) / 2 - dy * k, cy = (a[1] + b[1]) / 2 + dx * k;
+    const r = Math.hypot(a[0] - cx, a[1] - cy);
+    return { cx: cx, cy: cy, r: r, start: Math.atan2(a[1] - cy, a[0] - cx), sweep: sweep, len: r * Math.abs(sweep) };
+  }
+  // 몇 번째 구간이 곡선인지 (닫힌 도형이면 마지막 점 → 첫 점 구간까지)
+  function segBulge(e, i) { return (e.bulges && e.bulges[i]) || 0; }
+  function polyPoints(e, seg) {
+    const n = e.pts.length, out = [];
+    const per = seg || 64;
+    const last = e.closed ? n : n - 1;
+    for (let i = 0; i < last; i++) {
+      const a = e.pts[i], b = e.pts[(i + 1) % n], bu = segBulge(e, i);
+      out.push([a[0], a[1]]);
+      if (Math.abs(bu) > 1e-9) {
+        const g = bulgeArc(a, b, bu);
+        const m = Math.max(2, Math.ceil((Math.abs(g.sweep) / (2 * Math.PI)) * per));
+        for (let j = 1; j < m; j++) {
+          const t = g.start + (g.sweep * j) / m;
+          out.push([g.cx + g.r * Math.cos(t), g.cy + g.r * Math.sin(t)]);
+        }
+      }
+    }
+    if (!e.closed) out.push(e.pts[n - 1].slice(0, 2));
+    return out;
   }
 
   function arcSweep(e) {
@@ -245,7 +284,7 @@ window.CAD = window.CAD || {};
   function pointInside(e, x, y) {
     if (e.type === "rect") return x >= e.x && x <= e.x + e.w && y >= e.y && y <= e.y + e.h;
     if (e.type === "circle") return (x - e.cx) * (x - e.cx) + (y - e.cy) * (y - e.cy) <= e.r * e.r;
-    if (e.type === "polyline" && e.closed) return pointInPoly(x, y, e.pts);
+    if (e.type === "polyline" && e.closed) return pointInPoly(x, y, outline(e));
     return false;
   }
 
@@ -294,7 +333,7 @@ window.CAD = window.CAD || {};
         return Math.min(Math.hypot(x - pts[0][0], y - pts[0][1]), Math.hypot(x - pts[2][0], y - pts[2][1]));
       }
       case "polyline":
-        return polyDist(x, y, e.pts, e.closed);
+        return polyDist(x, y, outline(e), e.closed);
       case "text": {
         const w = e.text.length * e.size * 0.75, h = e.size;
         if (x >= e.x && x <= e.x + w && y >= e.y && y <= e.y + h) return 0;
@@ -392,8 +431,12 @@ window.CAD = window.CAD || {};
       case "polyline":
         e.pts.forEach(function (q) { p(q[0], q[1], "end"); });
         for (let i = 0; i < e.pts.length - (e.closed ? 0 : 1); i++) {
-          const a = e.pts[i], b = e.pts[(i + 1) % e.pts.length];
-          p((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, "mid");
+          const a = e.pts[i], b = e.pts[(i + 1) % e.pts.length], bu = segBulge(e, i);
+          if (Math.abs(bu) > 1e-9) {
+            const g = bulgeArc(a, b, bu), t = g.start + g.sweep / 2;
+            p(g.cx + g.r * Math.cos(t), g.cy + g.r * Math.sin(t), "mid");
+            p(g.cx, g.cy, "center");
+          } else p((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, "mid");
         }
         break;
       case "text":
@@ -461,6 +504,8 @@ window.CAD = window.CAD || {};
       }
       case "polyline":
         e.pts = e.pts.map(function (q) { return tp(q[0], q[1]); });
+        // 뒤집으면 곡선이 휘는 방향도 반대
+        if (e.bulges && scale && scale.mirror) e.bulges = e.bulges.map(function (b) { return -b || 0; });
         break;
       case "text": {
         const a = tp(e.x, e.y);
@@ -519,14 +564,219 @@ window.CAD = window.CAD || {};
       let L = 0, A = 0;
       const n = e.pts.length;
       for (let i = 0; i < n - (e.closed ? 0 : 1); i++) {
-        const a = e.pts[i], b = e.pts[(i + 1) % n];
-        L += Math.hypot(b[0] - a[0], b[1] - a[1]);
-        A += a[0] * b[1] - b[0] * a[1];
+        const a = e.pts[i], b = e.pts[(i + 1) % n], bu = segBulge(e, i);
+        A += (a[0] * b[1] - b[0] * a[1]) / 2;
+        if (Math.abs(bu) > 1e-9) {
+          // 곡선 구간: 호 길이, 면적은 현과 호 사이(활꼴)만큼 더하거나 뺌
+          const g = bulgeArc(a, b, bu);
+          L += g.len;
+          A += (g.r * g.r / 2) * (g.sweep - Math.sin(g.sweep));
+        } else L += Math.hypot(b[0] - a[0], b[1] - a[1]);
       }
       out[e.closed ? "perimeter" : "length"] = L;
-      if (e.closed) out.area = Math.abs(A) / 2;
+      if (e.closed) out.area = Math.abs(A);
     }
     return out;
+  }
+
+  // ---------- 모깎기(필렛)·합치기 ----------
+  // 사각형은 꼭짓점을 다룰 수 있게 닫힌 폴리선으로 바꿈
+  function toPolyline(e) {
+    if (e.type !== "rect") return e;
+    const pts = outline(e);
+    delete e.x; delete e.y; delete e.w; delete e.h;
+    e.type = "polyline"; e.pts = pts; e.closed = true;
+    return e;
+  }
+  // 폴리선 꼭짓점 i를 반지름 r로 둥글게. 성공하면 true, 안 되면 이유 문구
+  function filletVertex(e, i, r) {
+    const n = e.pts.length;
+    if (!e.closed && (i === 0 || i === n - 1)) return "끝점은 모깎기할 수 없어요";
+    const ip = (i - 1 + n) % n, inx = (i + 1) % n;
+    if (Math.abs(segBulge(e, ip)) > 1e-9 || Math.abs(segBulge(e, i)) > 1e-9) return "이미 곡선인 구간 옆이에요";
+    const P = e.pts[i], A = e.pts[ip], B = e.pts[inx];
+    const l1 = Math.hypot(A[0] - P[0], A[1] - P[1]), l2 = Math.hypot(B[0] - P[0], B[1] - P[1]);
+    if (l1 < 1e-9 || l2 < 1e-9) return "겹친 점이에요";
+    const u1 = [(A[0] - P[0]) / l1, (A[1] - P[1]) / l1], u2 = [(B[0] - P[0]) / l2, (B[1] - P[1]) / l2];
+    const phi = Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1])));
+    if (phi < 1e-6 || Math.PI - phi < 1e-6) return "곧은 꼭짓점이에요";
+    const t = r / Math.tan(phi / 2);
+    // 옆 꼭짓점도 둥글게 할 수 있으니 구간의 절반까지만 (닫힌 사각형 모두 모깎기 대비)
+    if (t > Math.min(l1, l2) + 1e-9) return "반지름이 너무 커요 (최대 R" + fmt(Math.min(l1, l2) * Math.tan(phi / 2)) + ")";
+    const p1 = [P[0] + u1[0] * t, P[1] + u1[1] * t], p2 = [P[0] + u2[0] * t, P[1] + u2[1] * t];
+    const turn = (-u1[0]) * u2[1] - (-u1[1]) * u2[0]; // + = 왼쪽으로 꺾임 = 반시계 호
+    const bu = Math.sign(turn) * Math.tan((Math.PI - phi) / 4);
+    const bl = e.bulges ? e.bulges.slice() : e.pts.map(function () { return 0; });
+    e.pts.splice(i, 1, p1, p2);
+    bl.splice(i, 0, bu);
+    // 같은 자리 점이 생기면 정리 (변 길이만큼 깎은 경우)
+    const pts = [], b2 = [];
+    for (let k = 0; k < e.pts.length; k++) {
+      const q = e.pts[k], prev = pts[pts.length - 1];
+      if (prev && Math.hypot(q[0] - prev[0], q[1] - prev[1]) < 1e-9) { b2[b2.length - 1] = b2[b2.length - 1] || bl[k]; continue; }
+      pts.push(q); b2.push(bl[k]);
+    }
+    if (e.closed && pts.length > 1 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1e-9) {
+      pts.pop(); const lb = b2.pop(); if (lb) b2[b2.length - 1] = lb;
+    }
+    e.pts = pts; e.bulges = b2;
+    return true;
+  }
+  // 모든 꼭짓점 (가능한 것만). 바뀐 개수를 돌려줌
+  function filletAll(e, r) {
+    toPolyline(e);
+    let count = 0;
+    for (let i = e.pts.length - 1; i >= 0; i--) {
+      // 각 꼭짓점이 양쪽 변의 절반까지만 쓰도록 미리 검사
+      const n = e.pts.length;
+      if (!e.closed && (i === 0 || i === n - 1)) continue;
+      const P = e.pts[i], A = e.pts[(i - 1 + n) % n], B = e.pts[(i + 1) % n];
+      const l = Math.min(Math.hypot(A[0] - P[0], A[1] - P[1]), Math.hypot(B[0] - P[0], B[1] - P[1]));
+      const u1 = [A[0] - P[0], A[1] - P[1]], u2 = [B[0] - P[0], B[1] - P[1]];
+      const phi = Math.acos(Math.max(-1, Math.min(1, (u1[0] * u2[0] + u1[1] * u2[1]) / (Math.hypot(u1[0], u1[1]) * Math.hypot(u2[0], u2[1]) || 1))));
+      if (r / Math.tan(phi / 2) > l / 2 + 1e-9) continue;
+      if (filletVertex(e, i, r) === true) count++;
+    }
+    return count;
+  }
+  function lineHit(a1, a2, b1, b2) {
+    const d1 = [a2[0] - a1[0], a2[1] - a1[1]], d2 = [b2[0] - b1[0], b2[1] - b1[1]];
+    const den = d1[0] * d2[1] - d1[1] * d2[0];
+    if (Math.abs(den) < 1e-12) return null;
+    const t = ((b1[0] - a1[0]) * d2[1] - (b1[1] - a1[1]) * d2[0]) / den;
+    return [a1[0] + d1[0] * t, a1[1] + d1[1] * t];
+  }
+  // 선 두 개를 반지름 r로 이어 둥글게 (r=0이면 모서리로 맞춤). p1·p2 = 남길 쪽을 누른 점
+  // 성공하면 새로 만들 호(또는 null), 실패하면 문구
+  function filletLines(L1, L2, r, p1, p2) {
+    const X = lineHit([L1.x1, L1.y1], [L1.x2, L1.y2], [L2.x1, L2.y1], [L2.x2, L2.y2]);
+    if (!X) return "평행한 선이에요";
+    function side(L, p) {
+      const dx = L.x2 - L.x1, dy = L.y2 - L.y1, len = Math.hypot(dx, dy);
+      let u = [dx / len, dy / len];
+      if ((p[0] - X[0]) * u[0] + (p[1] - X[1]) * u[1] < 0) u = [-u[0], -u[1]];
+      // 남길 쪽의 먼 끝점
+      const d1 = (L.x1 - X[0]) * u[0] + (L.y1 - X[1]) * u[1], d2 = (L.x2 - X[0]) * u[0] + (L.y2 - X[1]) * u[1];
+      return { u: u, far: d1 > d2 ? [L.x1, L.y1] : [L.x2, L.y2], farD: Math.max(d1, d2) };
+    }
+    const s1 = side(L1, p1), s2 = side(L2, p2);
+    const phi = Math.acos(Math.max(-1, Math.min(1, s1.u[0] * s2.u[0] + s1.u[1] * s2.u[1])));
+    const t = r > 0 ? r / Math.tan(phi / 2) : 0;
+    if (t > s1.farD + 1e-9 || t > s2.farD + 1e-9) return "반지름이 너무 커요";
+    const a = [X[0] + s1.u[0] * t, X[1] + s1.u[1] * t], b = [X[0] + s2.u[0] * t, X[1] + s2.u[1] * t];
+    L1.x1 = s1.far[0]; L1.y1 = s1.far[1]; L1.x2 = a[0]; L1.y2 = a[1];
+    L2.x1 = s2.far[0]; L2.y1 = s2.far[1]; L2.x2 = b[0]; L2.y2 = b[1];
+    if (!(r > 0)) return null;
+    const bis = [s1.u[0] + s2.u[0], s1.u[1] + s2.u[1]], bl = Math.hypot(bis[0], bis[1]);
+    const dc = r / Math.sin(phi / 2);
+    const c = [X[0] + (bis[0] / bl) * dc, X[1] + (bis[1] / bl) * dc];
+    let a1 = (Math.atan2(a[1] - c[1], a[0] - c[0]) * 180) / Math.PI, a2 = (Math.atan2(b[1] - c[1], b[0] - c[0]) * 180) / Math.PI;
+    let sw = (a2 - a1) % 360; if (sw < 0) sw += 360;
+    if (sw > 180) { const tt = a1; a1 = a2; a2 = tt; }
+    return { type: "arc", cx: c[0], cy: c[1], r: r, a1: a1, a2: a2, layer: L1.layer };
+  }
+
+  // 폴리선 간격띄우기 (곡선 구간은 같은 중심의 호로). p = 띄울 쪽을 누른 점
+  function offsetPolyline(src, d, p) {
+    const e = JSON.parse(JSON.stringify(src));
+    toPolyline(e);
+    const n = e.pts.length, m = e.closed ? n : n - 1;
+    // 띄울 방향: 닫힌 도형은 안/밖, 열린 선은 가까운 구간의 왼쪽/오른쪽
+    let area = 0;
+    for (let i = 0; i < n; i++) { const a = e.pts[i], b = e.pts[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; }
+    let left;
+    if (e.closed) left = pointInside(e, p[0], p[1]) === area > 0;
+    else {
+      let best = Infinity;
+      for (let i = 0; i < m; i++) {
+        const a = e.pts[i], b = e.pts[i + 1], dd = segDist(p[0], p[1], a[0], a[1], b[0], b[1]);
+        if (dd < best) { best = dd; left = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0; }
+      }
+    }
+    const k = left ? d : -d; // 왼쪽(진행 방향 기준)으로 k만큼
+    const segs = [];
+    for (let i = 0; i < m; i++) {
+      const a = e.pts[i], b = e.pts[(i + 1) % n], bu = segBulge(e, i);
+      if (Math.abs(bu) > 1e-9) {
+        const g = bulgeArc(a, b, bu);
+        const r2 = g.r + (bu > 0 ? -k : k); // 반시계 호는 왼쪽이 중심 쪽
+        if (r2 <= 1e-9) return null;
+        const t1 = g.start, t2 = g.start + g.sweep;
+        segs.push({ a: [g.cx + r2 * Math.cos(t1), g.cy + r2 * Math.sin(t1)], b: [g.cx + r2 * Math.cos(t2), g.cy + r2 * Math.sin(t2)], bu: bu, arc: true });
+      } else {
+        const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L;
+        segs.push({ a: [a[0] + nx * k, a[1] + ny * k], b: [b[0] + nx * k, b[1] + ny * k], bu: 0 });
+      }
+    }
+    const pts = [];
+    for (let i = 0; i < m; i++) {
+      const cur = segs[i], prev = e.closed ? segs[(i - 1 + m) % m] : segs[i - 1];
+      if (!prev) { pts.push(cur.a); continue; }
+      if (Math.hypot(prev.b[0] - cur.a[0], prev.b[1] - cur.a[1]) < 1e-7) pts.push(cur.a);
+      else if (!prev.arc && !cur.arc) pts.push(lineHit(prev.a, prev.b, cur.a, cur.b) || cur.a);
+      else pts.push([(prev.b[0] + cur.a[0]) / 2, (prev.b[1] + cur.a[1]) / 2]);
+    }
+    if (!e.closed) pts.push(segs[m - 1].b);
+    const out = { type: "polyline", pts: pts, closed: e.closed, layer: e.layer };
+    if (e.bulges) out.bulges = segs.map(function (s) { return s.bu; }).concat(e.closed ? [] : [0]);
+    return out;
+  }
+
+  // 끝이 맞닿은 선·호·열린 폴리선을 하나의 폴리선으로. 고리가 되면 닫힌 폴리선
+  // 돌려줌: [{ poly: 새 도형, used: [쓴 id...] }]
+  function joinEntities(list) {
+    function segsOf(e) {
+      if (e.type === "line") return [{ a: [e.x1, e.y1], b: [e.x2, e.y2], bu: 0 }];
+      if (e.type === "arc") {
+        const q = outline(e, 2), sw = arcSweep(e);
+        return [{ a: q[0], b: q[2], bu: Math.tan((sw * Math.PI) / 180 / 4) }];
+      }
+      if (e.type === "polyline" && !e.closed) {
+        const out = [];
+        for (let i = 0; i < e.pts.length - 1; i++) out.push({ a: e.pts[i].slice(0, 2), b: e.pts[i + 1].slice(0, 2), bu: segBulge(e, i) });
+        return out;
+      }
+      return null;
+    }
+    function rev(segs) { return segs.slice().reverse().map(function (s) { return { a: s.b, b: s.a, bu: -s.bu || 0 }; }); }
+    const ext = extents(list) || [0, 0, 1, 1];
+    const tol = Math.max(1e-6, Math.hypot(ext[2] - ext[0], ext[3] - ext[1]) * 1e-6);
+    const same = function (p, q) { return Math.hypot(p[0] - q[0], p[1] - q[1]) <= tol; };
+    const pool = list.map(function (e) { return { e: e, segs: segsOf(e) }; }).filter(function (x) { return x.segs; });
+    const results = [];
+    while (pool.length) {
+      const first = pool.shift();
+      let chain = first.segs.slice();
+      const used = [first.e];
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (let k = 0; k < pool.length; k++) {
+          const s = pool[k].segs, head = chain[0].a, tail = chain[chain.length - 1].b;
+          if (same(tail, head) && chain.length > 1) break; // 이미 고리
+          let add = null, front = false;
+          if (same(tail, s[0].a)) add = s;
+          else if (same(tail, s[s.length - 1].b)) add = rev(s);
+          else if (same(head, s[s.length - 1].b)) { add = s; front = true; }
+          else if (same(head, s[0].a)) { add = rev(s); front = true; }
+          if (add) {
+            chain = front ? add.concat(chain) : chain.concat(add);
+            used.push(pool[k].e); pool.splice(k, 1); grew = true; break;
+          }
+        }
+      }
+      if (used.length < 2) continue;
+      const closed = chain.length > 1 && same(chain[chain.length - 1].b, chain[0].a);
+      const pts = chain.map(function (s) { return s.a; });
+      if (!closed) pts.push(chain[chain.length - 1].b);
+      const bulges = chain.map(function (s) { return s.bu; });
+      if (!closed) bulges.push(0);
+      const base = used[0];
+      const poly = { type: "polyline", pts: pts, closed: closed, bulges: bulges, layer: base.layer };
+      ["height", "z", "v", "t", "i"].forEach(function (k) { if (base[k] !== undefined) poly[k] = base[k]; });
+      results.push({ poly: poly, used: used.map(function (e) { return e.id; }) });
+    }
+    return results;
   }
 
   // 새 도면 / 통째로 바꾸기 (파일 열기)
@@ -570,6 +820,15 @@ window.CAD = window.CAD || {};
     radGeometry: radGeometry,
     isDim: isDim,
     LINETYPES: LINETYPES,
+    hasBulge: hasBulge,
+    toPolyline: toPolyline,
+    filletVertex: filletVertex,
+    filletAll: filletAll,
+    filletLines: filletLines,
+    joinEntities: joinEntities,
+    offsetPolyline: offsetPolyline,
+    bulgeArc: bulgeArc,
+    segBulge: segBulge,
     layerLinetype: layerLinetype,
     fmt: fmt,
     bbox: bbox,

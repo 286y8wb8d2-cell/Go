@@ -7,8 +7,8 @@
 (function () {
   function R(v) {
     if (Math.abs(v) < 1e-12) v = 0;
-    let s = (Math.round(v * 1e6) / 1e6).toString();
-    if (/e/i.test(s)) s = v.toExponential(6).replace("e", "E");
+    let s = (Math.round(v * 1e9) / 1e9).toString();
+    if (/e/i.test(s)) s = v.toExponential(9).replace("e", "E");
     if (s.indexOf(".") < 0 && s.indexOf("E") < 0) s += ".";
     else if (s.indexOf(".") < 0) s = s.replace("E", ".E");
     return s;
@@ -70,29 +70,56 @@
         // 윗면/아랫면에 들어갈 고리 (윗면은 위에서 볼 때 외곽 반시계·구멍 시계, 아랫면은 반대)
         return { sides: [side], top: loop([oe(et, !hole)]), bottom: loop([oe(eb, hole)]) };
       }
-      let p = CAD.outline(e).map(function (q) { return [q[0], q[1]]; });
-      // 겹친 점 제거
-      p = p.filter(function (q, i) { const r = p[(i + 1) % p.length]; return Math.hypot(q[0] - r[0], q[1] - r[1]) > 1e-9; });
-      if (p.length < 3) throw new Error("점이 3개보다 적은 도형");
-      const ccw = signedArea(p) > 0;
-      if (ccw === hole) p.reverse();
+      // 꼭짓점 + 구간(직선 또는 호). 폴리선의 곡선 구간은 진짜 원호 모서리 + 원통 옆면으로
+      let segs;
+      if (e.type === "polyline") {
+        const n0 = e.pts.length;
+        segs = e.pts.map(function (q, i) { return { a: [q[0], q[1]], b: [e.pts[(i + 1) % n0][0], e.pts[(i + 1) % n0][1]], bu: CAD.segBulge(e, i) }; });
+      } else {
+        const q = CAD.outline(e);
+        segs = q.map(function (a, i) { return { a: a, b: q[(i + 1) % q.length], bu: 0 }; });
+      }
+      segs = segs.filter(function (sg) { return Math.hypot(sg.a[0] - sg.b[0], sg.a[1] - sg.b[1]) > 1e-9; });
+      if (segs.length < 2 || (segs.length < 3 && !segs.some(function (sg) { return Math.abs(sg.bu) > 1e-9; }))) throw new Error("면을 이루지 못하는 도형");
+      // 방향 판단은 곡선을 펼친 외곽으로 (면적 부호)
+      const ccw = signedArea(CAD.outline(e)) > 0;
+      if (ccw === hole) segs = segs.reverse().map(function (sg) { return { a: sg.b, b: sg.a, bu: -sg.bu || 0 }; });
+      const p = segs.map(function (sg) { return sg.a; });
       const N = p.length;
       const vb = p.map(function (q) { return vtx([q[0], q[1], z0]); });
       const vt = p.map(function (q) { return vtx([q[0], q[1], z1]); });
-      const eb = [], et = [], ev = [];
+      const eb = [], et = [], ev = [], arcs = [];
       for (let i = 0; i < N; i++) {
-        const j = (i + 1) % N;
-        eb.push(lineEdge(vb[i], vb[j], [p[i][0], p[i][1], z0], [p[j][0], p[j][1], z0]));
-        et.push(lineEdge(vt[i], vt[j], [p[i][0], p[i][1], z1], [p[j][0], p[j][1], z1]));
+        const j = (i + 1) % N, bu = segs[i].bu;
+        if (Math.abs(bu) > 1e-9) {
+          const g = CAD.bulgeArc(p[i], p[j], bu);
+          arcs[i] = g;
+          // 원은 늘 반시계(+Z) 방향으로 두고, 시계 방향 구간은 모서리 방향을 반대로(.F.)
+          const cb = add("CIRCLE(''," + axis([g.cx, g.cy, z0], [0, 0, 1], [1, 0, 0]) + "," + R(g.r) + ")");
+          const ct = add("CIRCLE(''," + axis([g.cx, g.cy, z1], [0, 0, 1], [1, 0, 0]) + "," + R(g.r) + ")");
+          eb.push(add("EDGE_CURVE(''," + vb[i] + "," + vb[j] + "," + cb + "," + (bu > 0 ? ".T." : ".F.") + ")"));
+          et.push(add("EDGE_CURVE(''," + vt[i] + "," + vt[j] + "," + ct + "," + (bu > 0 ? ".T." : ".F.") + ")"));
+        } else {
+          eb.push(lineEdge(vb[i], vb[j], [p[i][0], p[i][1], z0], [p[j][0], p[j][1], z0]));
+          et.push(lineEdge(vt[i], vt[j], [p[i][0], p[i][1], z1], [p[j][0], p[j][1], z1]));
+        }
         ev.push(lineEdge(vb[i], vt[i], [p[i][0], p[i][1], z0], [p[i][0], p[i][1], z1]));
       }
       const sides = [];
       for (let i = 0; i < N; i++) {
         const j = (i + 1) % N;
+        const lp = loop([oe(eb[i], true), oe(ev[j], true), oe(et[i], false), oe(ev[i], false)]);
+        if (arcs[i]) {
+          const g = arcs[i];
+          // 원통면의 법선은 축에서 바깥쪽: 반시계 구간(중심이 왼쪽=재료 쪽)이면 그대로, 시계 구간이면 반대
+          const cyl = add("CYLINDRICAL_SURFACE(''," + axis([g.cx, g.cy, z0], [0, 0, 1], [1, 0, 0]) + "," + R(g.r) + ")");
+          sides.push(face([lp], cyl, segs[i].bu > 0));
+          continue;
+        }
         const dx = p[j][0] - p[i][0], dy = p[j][1] - p[i][1], L = Math.hypot(dx, dy);
         // 바깥쪽 법선 = 진행 방향의 오른쪽
         const plane = add("PLANE(''," + axis([p[i][0], p[i][1], z0], [dy / L, -dx / L, 0], [dx / L, dy / L, 0]) + ")");
-        sides.push(face([loop([oe(eb[i], true), oe(ev[j], true), oe(et[i], false), oe(ev[i], false)])], plane, true));
+        sides.push(face([lp], plane, true));
       }
       const topOes = et.map(function (x) { return oe(x, true); });
       const botOes = eb.slice().reverse().map(function (x) { return oe(x, false); });

@@ -332,9 +332,10 @@
   // options.with3d: 3D 입체를 3DFACE(면)로 같이 넣음 → 오토캐드 3D 보기에서 그대로 보임
   function makeDxf(options) {
     options = options || {};
-    const L = [];
+    const L = [], BL = [], EN = [];
+    let T = L; // 지금 적는 곳 (머리·표 / 블록 / 도형)
     // R12 DXF는 한글을 \U+XXXX 형태로 적어야 오토캐드에서 깨지지 않음
-    function g(code, val) { L.push(String(code), typeof val === "number" ? String(Math.round(val * 1e6) / 1e6) : dxfText(String(val))); }
+    function g(code, val) { T.push(String(code), typeof val === "number" ? String(Math.round(val * 1e6) / 1e6) : dxfText(String(val))); }
     const ex = CAD.extents() || [0, 0, 100, 100];
     const size = Math.max(ex[2] - ex[0], ex[3] - ex[1], 1);
     // 선 종류 축척: 도면 크기에 맞게 (A4에 꽉 차게 출력했을 때 점선 간격이 보기 좋도록)
@@ -365,33 +366,86 @@
     g(0, "TABLE"); g(2, "STYLE"); g(70, 1);
     g(0, "STYLE"); g(2, "STANDARD"); g(70, 0); g(40, 0); g(41, 1); g(50, 0); g(71, 0); g(42, 2.5); g(3, "txt"); g(4, "");
     g(0, "ENDTAB");
+    // 치수 스타일: 오토캐드에서 치수를 고치면 이 값으로 다시 그림 (글자 2.5 × 축척)
+    const dims = S.doc.entities.filter(CAD.isDim);
+    const dimTexts = flatten(dims, true).texts.map(function (t) { return t.size; }).sort(function (a, b) { return a - b; });
+    const dimscale = dimTexts.length ? Math.max(0.01, Math.round((dimTexts[Math.floor(dimTexts.length / 2)] / 2.5) * 100) / 100) : 1;
+    g(0, "TABLE"); g(2, "DIMSTYLE"); g(70, 1);
+    g(0, "DIMSTYLE"); g(2, "STANDARD"); g(70, 0); g(3, ""); g(4, ""); g(5, ""); g(6, ""); g(7, "");
+    g(40, dimscale); g(41, 2.5); g(42, 0.625); g(43, 3.75); g(44, 1.25); g(140, 2.5); g(141, 2.5); g(147, 0.625);
+    g(73, 0); g(74, 0); g(77, 1); g(78, 8); g(172, 1);
+    g(0, "ENDTAB");
     g(0, "ENDSEC");
-    g(0, "SECTION"); g(2, "ENTITIES");
+    T = EN;
+    let dimNo = 0;
     S.doc.entities.forEach(function (e) {
       const z = e.z || 0;
       // 3D를 면으로 넣을 때는 두께(39)를 빼서 겹치지 않게
       function head(type) { g(0, type); g(8, e.layer); if (e.height && !options.with3d) g(39, e.height); }
-      function poly(pts, closed) {
+      function poly(pts, closed, bulges) {
         head("POLYLINE"); g(66, 1); g(10, 0); g(20, 0); g(30, z); g(70, closed ? 1 : 0);
-        pts.forEach(function (p) { g(0, "VERTEX"); g(8, e.layer); g(10, p[0]); g(20, p[1]); g(30, z); });
+        pts.forEach(function (p, i) {
+          g(0, "VERTEX"); g(8, e.layer); g(10, p[0]); g(20, p[1]); g(30, z);
+          if (bulges && bulges[i]) g(42, bulges[i]); // 곡선 구간 (오토캐드 bulge)
+        });
         g(0, "SEQEND"); g(8, e.layer);
       }
       if (CAD.isDim(e)) {
-        // 치수는 선·채운 화살표(SOLID)·글자로 풀어서 (모든 프로그램에서 똑같이 보이게)
+        // 진짜 치수 객체(DIMENSION) + 모양을 담은 블록(*Dn): 오토캐드에서 치수로 선택·수정되고,
+        // 도형과 함께 늘리면(STRETCH) 숫자가 저절로 바뀜. 블록이 있어 다른 프로그램에서도 똑같이 보임
+        dimNo++;
+        const bname = "*D" + dimNo;
         const f = flatten([e], true);
+        const tx = f.texts[0];
+        T = BL;
+        g(0, "BLOCK"); g(8, "0"); g(2, bname); g(70, 1); g(10, 0); g(20, 0); g(30, 0); g(3, bname);
         f.lines.forEach(function (l) {
           for (let i = 0; i < l.pts.length - 1; i++) {
             const a = l.pts[i], b = l.pts[i + 1];
-            g(0, "LINE"); g(8, e.layer); g(10, a[0]); g(20, a[1]); g(30, 0); g(11, b[0]); g(21, b[1]); g(31, 0);
+            g(0, "LINE"); g(8, "0"); g(62, 0); g(10, a[0]); g(20, a[1]); g(30, 0); g(11, b[0]); g(21, b[1]); g(31, 0);
           }
         });
         f.fills.forEach(function (t) {
           const q = t.pts;
-          g(0, "SOLID"); g(8, e.layer);
+          g(0, "SOLID"); g(8, "0"); g(62, 0);
           g(10, q[0][0]); g(20, q[0][1]); g(30, 0); g(11, q[1][0]); g(21, q[1][1]); g(31, 0);
           g(12, q[2][0]); g(22, q[2][1]); g(32, 0); g(13, q[2][0]); g(23, q[2][1]); g(33, 0);
         });
-        f.texts.forEach(function (t) { g(0, "TEXT"); g(8, e.layer); g(10, t.x); g(20, t.y); g(30, 0); g(40, t.size); g(1, t.text); if (t.angle) g(50, t.angle); });
+        f.texts.forEach(function (t) { g(0, "TEXT"); g(8, "0"); g(62, 0); g(10, t.x); g(20, t.y); g(30, 0); g(40, t.size); g(1, t.text); if (t.angle) g(50, t.angle); });
+        g(0, "ENDBLK"); g(8, "0");
+        T = EN;
+        g(0, "DIMENSION"); g(8, e.layer); g(2, bname); g(3, "STANDARD");
+        if (e.type === "dim") {
+          const dg = CAD.dimGeometry(e);
+          const m = tx.mid || dg.mid;
+          g(10, dg.b[0]); g(20, dg.b[1]); g(30, 0);
+          g(11, m[0]); g(21, m[1]); g(31, 0);
+          // "회전 치수"를 두 점 방향 각도로: 정렬 치수와 같고, 어느 프로그램에서나 같은 값으로 다시 그려짐
+          g(70, 32); g(1, "");
+          // 글자가 거꾸로 서지 않게 각도를 -90°~90° 쪽으로 (두 점 순서만 바꿈, 값은 같음)
+          let an = (Math.atan2(e.y2 - e.y1, e.x2 - e.x1) * 180) / Math.PI, p1 = [e.x1, e.y1], p2 = [e.x2, e.y2];
+          if (an > 90.0001 || an <= -89.9999) { an = an > 0 ? an - 180 : an + 180; const t = p1; p1 = p2; p2 = t; }
+          g(13, p1[0]); g(23, p1[1]); g(33, 0); g(14, p2[0]); g(24, p2[1]); g(34, 0);
+          g(50, an);
+        } else {
+          const rg = CAD.radGeometry(e);
+          const a = (e.ang * Math.PI) / 180, ux = Math.cos(a), uy = Math.sin(a);
+          const far = [e.cx + e.r * ux, e.cy + e.r * uy];
+          const tm = [tx.x + (tx.text.length * tx.size * 0.3), tx.y + tx.size / 2];
+          const lead = Math.hypot(rg.end[0] - far[0], rg.end[1] - far[1]);
+          if (e.type === "dimdia") {
+            g(10, e.cx - e.r * ux); g(20, e.cy - e.r * uy); g(30, 0);
+            g(11, tm[0]); g(21, tm[1]); g(31, 0);
+            g(70, 35); g(1, "");
+            g(15, far[0]); g(25, far[1]); g(35, 0);
+          } else {
+            g(10, e.cx); g(20, e.cy); g(30, 0);
+            g(11, tm[0]); g(21, tm[1]); g(31, 0);
+            g(70, 36); g(1, "");
+            g(15, far[0]); g(25, far[1]); g(35, 0);
+          }
+          g(40, lead);
+        }
         return;
       }
       switch (e.type) {
@@ -399,7 +453,7 @@
         case "circle": head("CIRCLE"); g(10, e.cx); g(20, e.cy); g(30, z); g(40, e.r); break;
         case "arc": head("ARC"); g(10, e.cx); g(20, e.cy); g(30, z); g(40, e.r); g(50, ((e.a1 % 360) + 360) % 360); g(51, ((e.a2 % 360) + 360) % 360); break;
         case "rect": poly(CAD.outline(e), true); break;
-        case "polyline": poly(e.pts, e.closed); break;
+        case "polyline": poly(e.pts, e.closed, e.bulges); break;
         case "text": head("TEXT"); g(10, e.x); g(20, e.y); g(30, z); g(40, e.size); g(1, e.text); break;
       }
     });
@@ -412,6 +466,12 @@
       });
     }
     g(0, "ENDSEC"); g(0, "EOF");
+    T = L;
+    g(0, "SECTION"); g(2, "BLOCKS");
+    Array.prototype.push.apply(L, BL);
+    g(0, "ENDSEC");
+    g(0, "SECTION"); g(2, "ENTITIES");
+    Array.prototype.push.apply(L, EN);
     return L.join("\r\n") + "\r\n";
   }
 
@@ -460,8 +520,9 @@
           const pts = [];
           let cur = null;
           d.codes.forEach(function (c) {
-            if (c[0] === 10) { cur = [parseFloat(c[1]), 0]; pts.push(cur); }
+            if (c[0] === 10) { cur = [parseFloat(c[1]), 0, 0]; pts.push(cur); }
             if (c[0] === 20 && cur) cur[1] = parseFloat(c[1]);
+            if (c[0] === 42 && cur) cur[2] = parseFloat(c[1]) || 0;
           });
           if (pts.length >= 2) out.push(Object.assign(base, { type: "polyline", pts: pts, closed: (parseInt(val(d, 70, "0"), 10) & 1) === 1 }));
         } else if (d.type === "POLYLINE") {
@@ -469,10 +530,35 @@
           const pts = [];
           while (i < pairs.length && pairs[i][1] === "VERTEX") {
             const v = readEntity();
-            pts.push([num(v, 10, 0), num(v, 20, 0)]);
+            pts.push([num(v, 10, 0), num(v, 20, 0), num(v, 42, 0)]);
           }
           if (i < pairs.length && pairs[i][1] === "SEQEND") readEntity();
           if (pts.length >= 2) out.push(Object.assign(base, { type: "polyline", pts: pts, closed: closed }));
+        } else if (d.type === "DIMENSION") {
+          // 치수 객체 → 이 앱의 치수 (가로·세로·정렬 / 지름 / 반지름)
+          const kind = parseInt(val(d, 70, "0"), 10) & 7;
+          const P = function (c) { return [num(d, c, 0), num(d, c + 10, 0)]; };
+          delete base.z; delete base.height;
+          if (kind === 0 || kind === 1) {
+            const a = P(13), q = P(10);
+            let b = P(14);
+            if (kind === 0) {
+              // 회전(가로·세로) 치수: 그 방향으로 잰 길이가 되도록 둘째 점을 맞춤
+              const an = (num(d, 50, 0) * Math.PI) / 180, ux = Math.cos(an), uy = Math.sin(an);
+              const t = (b[0] - a[0]) * ux + (b[1] - a[1]) * uy;
+              if (Math.abs(t) > 1e-9) b = [a[0] + ux * t, a[1] + uy * t];
+            }
+            const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+            const off = ((q[0] - a[0]) * -dy + (q[1] - a[1]) * dx) / len;
+            out.push(Object.assign(base, { type: "dim", x1: a[0], y1: a[1], x2: b[0], y2: b[1], off: off }));
+          } else if (kind === 3) {
+            const a = P(10), b = P(15);
+            const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
+            out.push(Object.assign(base, { type: "dimdia", cx: cx, cy: cy, r: Math.hypot(b[0] - cx, b[1] - cy), ang: (Math.atan2(b[1] - cy, b[0] - cx) * 180) / Math.PI }));
+          } else if (kind === 4) {
+            const c = P(10), b = P(15);
+            out.push(Object.assign(base, { type: "dimrad", cx: c[0], cy: c[1], r: Math.hypot(b[0] - c[0], b[1] - c[1]), ang: (Math.atan2(b[1] - c[1], b[0] - c[0]) * 180) / Math.PI }));
+          } else skipped++;
         } else if (d.type === "TEXT" || d.type === "MTEXT") {
           const t = String(val(d, 1, "")).replace(/\\P/g, " ").replace(/\{|\}/g, "").replace(/\\[A-Za-z][^;]*;/g, "");
           out.push(Object.assign(base, { type: "text", x: num(d, 10, 0), y: num(d, 20, 0), size: num(d, 40, 2.5), text: t }));

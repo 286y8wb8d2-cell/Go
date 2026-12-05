@@ -96,6 +96,301 @@
     return { kind: kind, g: g, u: u, fixed: fixed, f: f, iter: 0, residual: Infinity, src: src, all: all, ambient: ambient };
   }
 
+
+  // ---------- 3D 포아송/라플라스 (전기·열) ----------
+  // 높이(height)·바닥(z)이 있는 도형을 3차원 격자로 풂. 바깥 상자 면은 0 V / 주변 온도.
+  // 격자는 도형 경계 근처는 촘촘하고 멀어질수록 넓어짐 (얇은 간격도 칸 여러 개로 잡히게)
+
+  // 한 축의 격자점: 특징 좌표(도형 경계)를 정확히 지나고, 가까울수록 촘촘
+  function gradedAxis(a, b, feats, hmin, hmax, growth) {
+    const F = feats.filter(function (f) { return f > a && f < b; }).concat([a, b]).sort(function (p, q) { return p - q; });
+    const uniq = F.filter(function (f, i) { return i === 0 || f - F[i - 1] > hmin * 0.05; });
+    const xs = [uniq[0]];
+    for (let s = 0; s + 1 < uniq.length; s++) {
+      const L = uniq[s + 1] - uniq[s];
+      // 양 끝(특징)에서 hmin으로 시작해 growth배씩 커지다 hmax에서 멈춤 → 이 구간의 칸 크기 목록
+      const left = [], right = [];
+      let h = hmin, used = 0;
+      while (used < L) {
+        left.push(h); used += h;
+        if (used >= L) break;
+        right.push(h); used += h;
+        h = Math.min(hmax, h * growth);
+      }
+      let sizes = left.concat(right.reverse());
+      if (sizes.length < 2) sizes = [L / 2, L / 2];
+      const n = sizes.length;
+      const tot = sizes.reduce(function (p, q) { return p + q; }, 0) || L;
+      let x = uniq[s];
+      for (let i = 0; i < n - 1; i++) { x += (sizes[i] / tot) * L; xs.push(x); }
+      xs.push(uniq[s + 1]);
+    }
+    return Float64Array.from(xs);
+  }
+
+  // 이웃 간격으로 2계 미분 계수 (불균일 격자): aW·u[i-1] + aE·u[i+1] - (aW+aE)·u[i]
+  function axisCoef(xs) {
+    const n = xs.length, aW = new Float64Array(n), aE = new Float64Array(n);
+    for (let i = 1; i < n - 1; i++) {
+      const hl = xs[i] - xs[i - 1], hr = xs[i + 1] - xs[i];
+      aW[i] = 2 / (hl * (hl + hr)); aE[i] = 2 / (hr * (hl + hr));
+    }
+    return { aW: aW, aE: aE };
+  }
+
+  function setupField3d(kind, res, ambient) {
+    if (kind !== "electro" && kind !== "heat") throw new Error("3D는 전기장·열전도만 돼요");
+    const key = kind === "electro" ? "v" : "t";
+    const src = S.doc.entities.filter(function (e) { return CAD.layerVisible(e) && e[key] !== undefined && e.type !== "text" && !CAD.isDim(e); });
+    if (!src.length) throw new Error("도형에 " + (kind === "electro" ? "전압(v)" : "온도(t)") + " 값을 넣어 주세요. (도형 선택 → 속성)");
+    const all = S.doc.entities.filter(function (e) { return CAD.layerVisible(e) && e.type !== "text" && !CAD.isDim(e); });
+    const ex = CAD.extents(all);
+    let za = Infinity, zb = -Infinity;
+    const fx = [], fy = [], fz = [];
+    all.forEach(function (e) {
+      const z = e.z || 0, b = CAD.bbox(e);
+      za = Math.min(za, z); zb = Math.max(zb, z + (e.height || 0));
+      fx.push(b[0], b[2]); fy.push(b[1], b[3]); fz.push(z, z + (e.height || 0));
+      if (e.type === "circle") { fx.push(e.cx); fy.push(e.cy); }
+    });
+    const w = Math.max(ex[2] - ex[0], 1e-6), h = Math.max(ex[3] - ex[1], 1e-6), d = Math.max(zb - za, 0);
+    const size = Math.max(w, h, d);
+    const m = size * 0.9;
+    const dom = [ex[0] - m, ex[2] + m, ex[1] - m, ex[3] + m, za - m, zb + m];
+    // 가장 좁은 틈(특징 사이 간격) → 가장 작은 칸
+    function minGap(f) {
+      const s = f.slice().sort(function (p, q) { return p - q; });
+      let g = Infinity;
+      for (let i = 1; i < s.length; i++) { const dd = s[i] - s[i - 1]; if (dd > size * 1e-4 && dd < g) g = dd; }
+      return g;
+    }
+    let hmin = Math.max(size / 160, Math.min(size / 14, minGap(fx) / 4, minGap(fy) / 4, minGap(fz) / 4));
+    let hmax = size / 10;
+    let xs, ys, zs;
+    // 칸 수가 예산(res)에 맞도록 크기를 조절해 몇 번 다시 만듦
+    for (let tries = 0; tries < 6; tries++) {
+      xs = gradedAxis(dom[0], dom[1], fx, hmin, hmax, 1.25);
+      ys = gradedAxis(dom[2], dom[3], fy, hmin, hmax, 1.25);
+      zs = gradedAxis(dom[4], dom[5], fz, hmin, hmax, 1.25);
+      const N = xs.length * ys.length * zs.length;
+      if (N <= res * 1.15 && (N >= res * 0.6 || tries > 3)) break;
+      const k = Math.cbrt(N / res);
+      hmin *= k; hmax *= k;
+    }
+    const nx = xs.length, ny = ys.length, nz = zs.length, nxy = nx * ny, N = nxy * nz;
+    const g = { nx: nx, ny: ny, nz: nz, xs: xs, ys: ys, zs: zs, cx: axisCoef(xs), cy: axisCoef(ys), cz: axisCoef(zs) };
+    const u = new Float64Array(N), fixed = new Uint8Array(N);
+    const bnd = kind === "heat" ? ambient : 0;
+    u.fill(bnd);
+    function nearest(arr, v) {
+      let lo = 0, hi = arr.length - 1;
+      while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (arr[mid] <= v) lo = mid; else hi = mid; }
+      return v - arr[lo] < arr[hi] - v ? lo : hi;
+    }
+    g.nearest = nearest;
+    src.forEach(function (e) {
+      const z1 = e.z || 0, z2 = z1 + (e.height || 0), b = CAD.bbox(e);
+      const ks = [];
+      for (let k = 1; k < nz - 1; k++) if (zs[k] >= z1 - 1e-9 && zs[k] <= z2 + 1e-9) ks.push(k);
+      if (!ks.length) ks.push(Math.max(1, Math.min(nz - 2, nearest(zs, (z1 + z2) / 2)))); // 얇은 판은 한 겹
+      const closed = CAD.isClosed(e);
+      for (let j = 1; j < ny - 1; j++) {
+        if (ys[j] < b[1] - hmax || ys[j] > b[3] + hmax) continue;
+        const tolY = Math.max(ys[j] - ys[j - 1], ys[j + 1] - ys[j]) * 0.5;
+        for (let i = 1; i < nx - 1; i++) {
+          if (xs[i] < b[0] - hmax || xs[i] > b[2] + hmax) continue;
+          const tol = Math.max(tolY, Math.max(xs[i] - xs[i - 1], xs[i + 1] - xs[i]) * 0.5) * 0.75 + 1e-9;
+          if ((closed && CAD.pointInside(e, xs[i], ys[j])) || CAD.distance(e, xs[i], ys[j]) <= tol) {
+            for (let t = 0; t < ks.length; t++) { const q = ks[t] * nxy + j * nx + i; u[q] = e[key]; fixed[q] = 1; }
+          }
+        }
+      }
+    });
+    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      if (i === 0 || j === 0 || k === 0 || i === nx - 1 || j === ny - 1 || k === nz - 1) { const q = k * nxy + j * nx + i; u[q] = bnd; fixed[q] = 1; }
+    }
+    const s0 = src[0], zmid = (s0.z || 0) + (s0.height || 0) / 2;
+    return { kind: kind, dim3: true, g: g, u: u, fixed: fixed, iter: 0, residual: Infinity, src: src, all: all, ambient: ambient,
+      slice: { axis: "z", t: Math.max(0, Math.min(1, (zmid - dom[4]) / (dom[5] - dom[4]))) } };
+  }
+
+  function sorSweeps3d(J, n) {
+    const g = J.g, u = J.u, fixed = J.fixed, nx = g.nx, ny = g.ny, nz = g.nz, nxy = nx * ny;
+    const xW = g.cx.aW, xE = g.cx.aE, yS = g.cy.aW, yN = g.cy.aE, zD = g.cz.aW, zU = g.cz.aE;
+    const w = 2 / (1 + Math.sin(Math.PI / Math.max(nx, ny, nz)));
+    let maxd = 0;
+    for (let s = 0; s < n; s++) {
+      maxd = 0;
+      for (let parity = 0; parity < 2; parity++) {
+        for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) {
+          const row = k * nxy + j * nx, cyz = yS[j] + yN[j] + zD[k] + zU[k];
+          const yz = yS[j], yn = yN[j], zd = zD[k], zu = zU[k];
+          for (let i = 1 + ((j + k + parity) & 1); i < nx - 1; i += 2) {
+            const q = row + i;
+            if (fixed[q]) continue;
+            const d = (xW[i] * u[q - 1] + xE[i] * u[q + 1] + yz * u[q - nx] + yn * u[q + nx] + zd * u[q - nxy] + zu * u[q + nxy]) / (xW[i] + xE[i] + cyz) - u[q];
+            u[q] += w * d;
+            const ad = d < 0 ? -d : d;
+            if (ad > maxd) maxd = ad;
+          }
+        }
+      }
+      J.iter++;
+    }
+    let scale = 0;
+    const base = J.kind === "heat" ? J.ambient : 0;
+    for (let q = 0; q < u.length; q++) { const a = Math.abs(u[q] - base); if (a > scale) scale = a; }
+    J.residual = scale ? maxd / scale : 0;
+  }
+
+  // 점마다 기울기(전기장 = -∇V, 열 흐름 방향 = -∇T), 단위: 값/mm
+  function grad3d(J, i, j, k) {
+    const g = J.g, u = J.u, nx = g.nx, ny = g.ny, nz = g.nz, nxy = nx * ny;
+    const il = Math.max(0, i - 1), ir = Math.min(nx - 1, i + 1), jd = Math.max(0, j - 1), ju = Math.min(ny - 1, j + 1), kd = Math.max(0, k - 1), ku = Math.min(nz - 1, k + 1);
+    return [
+      -(u[k * nxy + j * nx + ir] - u[k * nxy + j * nx + il]) / (g.xs[ir] - g.xs[il]),
+      -(u[k * nxy + ju * nx + i] - u[k * nxy + jd * nx + i]) / (g.ys[ju] - g.ys[jd]),
+      -(u[ku * nxy + j * nx + i] - u[kd * nxy + j * nx + i]) / (g.zs[ku] - g.zs[kd]),
+    ];
+  }
+
+  function fieldStats3d(J) {
+    const g = J.g, u = J.u, nx = g.nx, ny = g.ny, nz = g.nz, nxy = nx * ny;
+    let min = Infinity, max = -Infinity, gmax = 0, energy = 0;
+    for (let q = 0; q < u.length; q++) { if (u[q] < min) min = u[q]; if (u[q] > max) max = u[q]; }
+    // 에너지: 칸(이웃 점 사이 상자)마다 면의 차이로 기울기 → (∇u)²·부피 (경계값 칸 포함, 정확한 합)
+    for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const hx = g.xs[i + 1] - g.xs[i], hy = g.ys[j + 1] - g.ys[j], hz = g.zs[k + 1] - g.zs[k];
+      const q = k * nxy + j * nx + i;
+      const c = [q, q + 1, q + nx, q + nx + 1, q + nxy, q + nxy + 1, q + nxy + nx, q + nxy + nx + 1].map(function (p) { return u[p]; });
+      const ex = ((c[1] - c[0]) + (c[3] - c[2]) + (c[5] - c[4]) + (c[7] - c[6])) / (4 * hx);
+      const ey = ((c[2] - c[0]) + (c[3] - c[1]) + (c[6] - c[4]) + (c[7] - c[5])) / (4 * hy);
+      const ez = ((c[4] - c[0]) + (c[5] - c[1]) + (c[6] - c[2]) + (c[7] - c[3])) / (4 * hz);
+      const m2 = ex * ex + ey * ey + ez * ez;
+      if (m2 > gmax) gmax = m2;
+      energy += m2 * hx * hy * hz * 1e-3; // (V/mm)²·mm³ → (V/m)²·m³ = ×1e6×1e-9
+    }
+    const st = { min: min, max: max, gmax: Math.sqrt(gmax) };
+    if (J.kind === "electro") {
+      // 전극 전압이 0 V와 다른 값 하나뿐이면: 전극↔접지(0 V 도형과 바깥 상자) 정전용량 C = ε0∫E²dV / V²
+      const vals = Array.from(new Set(J.src.map(function (e) { return e.v; })));
+      const nz0 = vals.filter(function (v) { return v !== 0; });
+      if (nz0.length === 1) st.cap = (8.8541878128e-12 * energy) / (nz0[0] * nz0[0]);
+    }
+    return st;
+  }
+
+  // 단면 하나를 고른 간격의 2D 격자로 옮겨 기존 그리기(색·등고선·화살표)를 그대로 씀
+  function slice3d(J) {
+    const g = J.g, nx = g.nx, ny = g.ny, nz = g.nz, nxy = nx * ny, sl = J.slice;
+    const yAxis = sl.axis === "y";
+    const ax = g.xs, ay = yAxis ? g.zs : g.ys, ac = yAxis ? g.ys : g.zs;
+    const c = ac[0] + sl.t * (ac[ac.length - 1] - ac[0]);
+    let kc = g.nearest(ac, c);
+    kc = Math.max(1, Math.min(ac.length - 2, kc));
+    const cval = ac[kc];
+    function at(i, j) { return yAxis ? j * nxy + kc * nx + i : kc * nxy + j * nx + i; }
+    // 화면용 고른 격자
+    const W = ax[ax.length - 1] - ax[0], H = ay[ay.length - 1] - ay[0];
+    const cells = 34000, hc = Math.sqrt((W * H) / cells);
+    const mx = Math.max(16, Math.round(W / hc)), my = Math.max(16, Math.round(H / hc));
+    const g2 = { nx: mx, ny: my, x0: ax[0], y0: ay[0], dx: W / mx, dy: H / my };
+    const u2 = new Float64Array(mx * my), f2 = new Uint8Array(mx * my);
+    function locate(arr, v) {
+      let lo = 0, hi = arr.length - 1;
+      while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (arr[mid] <= v) lo = mid; else hi = mid; }
+      return [lo, (v - arr[lo]) / (arr[lo + 1] - arr[lo] || 1)];
+    }
+    const lx = [], ly = [];
+    for (let i = 0; i < mx; i++) lx.push(locate(ax, g2.x0 + (i + 0.5) * g2.dx));
+    for (let j = 0; j < my; j++) ly.push(locate(ay, g2.y0 + (j + 0.5) * g2.dy));
+    for (let j = 0; j < my; j++) for (let i = 0; i < mx; i++) {
+      const a = lx[i], b = ly[j], i0 = a[0], j0 = b[0], s = a[1], t = b[1];
+      const v = (1 - s) * (1 - t) * J.u[at(i0, j0)] + s * (1 - t) * J.u[at(i0 + 1, j0)] + (1 - s) * t * J.u[at(i0, j0 + 1)] + s * t * J.u[at(i0 + 1, j0 + 1)];
+      u2[j * mx + i] = v;
+      f2[j * mx + i] = J.fixed[at(s < 0.5 ? i0 : i0 + 1, t < 0.5 ? j0 : j0 + 1)];
+    }
+    let label, list = [];
+    if (yAxis) {
+      label = "앞에서 본 단면 (y = " + CAD.fmt(cval) + " mm) · 가로 x, 세로 z";
+      // 도형이 이 단면을 지나는 구간을 사각형으로 (x 구간 × 높이)
+      J.all.forEach(function (e) {
+        const pts = CAD.outline(e, 96);
+        if (pts.length < 2) return;
+        const z1 = e.z || 0, z2 = Math.max(z1 + (e.height || 0), z1 + H * 0.004);
+        const xsx = [], closed = CAD.isClosed(e);
+        for (let a = 0; a < pts.length - (closed ? 0 : 1); a++) {
+          const p = pts[a], q = pts[(a + 1) % pts.length];
+          if ((p[1] > cval) !== (q[1] > cval)) xsx.push(p[0] + ((cval - p[1]) * (q[0] - p[0])) / (q[1] - p[1]));
+        }
+        xsx.sort(function (a, b) { return a - b; });
+        for (let a = 0; a < xsx.length; a += closed ? 2 : 1) {
+          const x1 = xsx[a], x2 = closed ? xsx[a + 1] : xsx[a];
+          if (x2 === undefined) break;
+          list.push({ type: "polyline", closed: true, pts: [[x1, z1], [x2, z1], [x2, z2], [x1, z2]] });
+        }
+      });
+    } else {
+      label = "위에서 본 단면 (z = " + CAD.fmt(cval) + " mm)";
+      list = J.all.filter(function (e) { const z1 = e.z || 0, z2 = z1 + (e.height || 0); return cval >= z1 - 1e-6 && cval <= z2 + 1e-6; });
+    }
+    return { kind: J.kind, g: g2, u: u2, fixed: f2, all: list, iter: J.iter, label: label };
+  }
+
+  function drawField3d(J) {
+    J.stats3 = fieldStats3d(J);
+    const S2 = slice3d(J);
+    S2.range = [J.stats3.min, J.stats3.max];
+    drawField(S2);
+    J.view = S2;
+    const big = canvas.width > 700;
+    ctx.fillStyle = "rgba(0,0,0,0.6)";
+    ctx.fillRect(0, 0, canvas.width, big ? 40 : 24);
+    ctx.fillStyle = "#fff";
+    ctx.font = (big ? 22 : 13) + "px sans-serif";
+    ctx.fillText("3D · " + S2.label, 8, big ? 28 : 17);
+  }
+
+  function statsText3d(J) {
+    const g = J.g, st = J.stats3 || fieldStats3d(J);
+    const conv = J.residual < 1e-5 ? "수렴 ✓" : "계산 중";
+    const head = "3D 격자 " + g.nx + "×" + g.ny + "×" + g.nz + " · " + conv;
+    if (J.kind === "electro") return head + " · 전압 " + CAD.fmt(st.min) + "~" + CAD.fmt(st.max) + " V · 최대 전기장 " + st.gmax.toPrecision(3) + " V/mm (" + st.gmax.toPrecision(3) + " kV/m)" + (st.cap ? " · 정전용량(전극↔접지) ≈ " + (st.cap * 1e12).toPrecision(3) + " pF" : "");
+    return head + " · 온도 " + CAD.fmt(st.min) + "~" + CAD.fmt(st.max) + " °C · 최대 온도 기울기 " + st.gmax.toPrecision(3) + " °C/mm";
+  }
+
+  // 한 점의 값 (테스트·AI가 특정 위치를 물을 때): 가장 가까운 격자점의 값과 기울기
+  function probe3d(J, x, y, z) {
+    const g = J.g;
+    const i = g.nearest(g.xs, x), j = g.nearest(g.ys, y), k = g.nearest(g.zs, z);
+    return { value: J.u[k * g.nx * g.ny + j * g.nx + i], field: grad3d(J, i, j, k), at: [g.xs[i], g.ys[j], g.zs[k]] };
+  }
+
+  // ParaView용: 간격이 다른 격자 그대로 (RECTILINEAR_GRID)
+  function makeVtk3d(J) {
+    const g = J.g, nx = g.nx, ny = g.ny, nz = g.nz, N = nx * ny * nz;
+    const f = function (v) { return isFinite(v) ? Number(v.toPrecision(6)) : 0; };
+    const names = J.kind === "electro" ? ["potential", "E_field"] : ["temperature", "heat_flow_dir"];
+    const out = ["# vtk DataFile Version 3.0", "web-cad 3D " + J.kind + " result (mm)", "ASCII", "DATASET RECTILINEAR_GRID",
+      "DIMENSIONS " + nx + " " + ny + " " + nz,
+      "X_COORDINATES " + nx + " float", Array.from(g.xs, f).join(" "),
+      "Y_COORDINATES " + ny + " float", Array.from(g.ys, f).join(" "),
+      "Z_COORDINATES " + nz + " float", Array.from(g.zs, f).join(" "),
+      "POINT_DATA " + N, "SCALARS " + names[0] + " float 1", "LOOKUP_TABLE default"];
+    const a = new Array(N);
+    for (let q = 0; q < N; q++) a[q] = f(J.u[q]);
+    out.push(a.join("\n"));
+    const mag = new Array(N), vec = new Array(N);
+    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const e = grad3d(J, i, j, k), q = k * nx * ny + j * nx + i;
+      mag[q] = f(Math.hypot(e[0], e[1], e[2]));
+      vec[q] = f(e[0]) + " " + f(e[1]) + " " + f(e[2]);
+    }
+    out.push("SCALARS " + names[1] + "_magnitude float 1", "LOOKUP_TABLE default", mag.join("\n"));
+    out.push("VECTORS " + names[1] + " float", vec.join("\n"));
+    return out.join("\n") + "\n";
+  }
+
   function sorSweeps(J, n) {
     const g = J.g, u = J.u, fixed = J.fixed, f = J.f, nx = g.nx, ny = g.ny;
     const hx2 = (g.dx * 1e-3) ** 2, hy2 = (g.dy * 1e-3) ** 2; // m
@@ -139,6 +434,7 @@
   function drawField(J) {
     const g = J.g, u = J.u, nx = g.nx, ny = g.ny;
     const st = fieldStats(J);
+    if (J.range) { st.min = J.range[0]; st.max = J.range[1]; } // 3D 단면: 전체 범위로 색을 맞춤
     J.stats = st;
     const fit = fitRect(g);
     const img = ctx.createImageData(nx, ny);
@@ -381,6 +677,7 @@
 
   // ---------- 실행 ----------
   function statsText(J) {
+    if (J.dim3) return statsText3d(J);
     const g = J.g;
     if (J.kind === "cfd") {
       const D = J.Lc;
@@ -403,7 +700,9 @@
     const kind = params.kind || "electro";
     const res = Number(params.res) || 12000;
     if (kind === "cfd") job = setupCfd(res, Number(params.re) || 100, params.show || "speed");
+    else if (params.dim3 || params.dimension === "3d") job = setupField3d(kind, res * 10, Number(params.ambient) || 20);
     else job = setupField(kind, res, Number(params.ambient) || 20);
+    if (job.dim3 && params.slice) Object.assign(job.slice, params.slice);
     job.running = true;
     loop();
     return job;
@@ -417,6 +716,10 @@
       while (performance.now() - t0 < 25 && !job.blown) lbmSteps(job, 4);
       drawCfd(job);
       if (job.blown) job.running = false;
+    } else if (job.dim3) {
+      do { sorSweeps3d(job, 2); } while (performance.now() - t0 < 40 && job.residual >= 1e-5);
+      if (job.residual < 1e-5) job.running = false;
+      drawField3d(job);
     } else {
       do { sorSweeps(job, 10); } while (performance.now() - t0 < 30 && job.residual >= 1e-5);
       drawField(job);
@@ -441,6 +744,9 @@
     if (job.kind === "cfd") {
       while (performance.now() - t0 < (maxMs || 4000) && job.step < 3000 && !job.blown) lbmSteps(job, 20);
       drawCfd(job);
+    } else if (job.dim3) {
+      while (performance.now() - t0 < (maxMs || 4000) && job.residual >= 1e-5) sorSweeps3d(job, 5);
+      drawField3d(job);
     } else {
       while (performance.now() - t0 < (maxMs || 4000) && job.residual >= 1e-5) sorSweeps(job, 20);
       drawField(job);
@@ -490,6 +796,7 @@
   }
 
   function makeVtk(J) {
+    if (J.dim3) return makeVtk3d(J);
     const g = J.g, F = resultFields(J);
     const out = ["# vtk DataFile Version 3.0", "web-cad " + J.kind + " result (mm)", "ASCII", "DATASET STRUCTURED_POINTS",
       "DIMENSIONS " + g.nx + " " + g.ny + " 1", "ORIGIN " + (g.x0 + g.dx / 2) + " " + (g.y0 + g.dy / 2) + " 0", "SPACING " + g.dx + " " + g.dy + " 1",
@@ -509,6 +816,17 @@
   }
 
   function makeCsv(J) {
+    if (J.dim3) {
+      // 3D는 칸이 너무 많아 지금 보고 있는 단면만 표로 (전체는 VTK로)
+      const S2 = slice3d(J), y = J.slice.axis === "y";
+      const head = J.kind === "electro" ? "potential [V]" : "temperature [°C]";
+      const rows = ["# 3D " + S2.label + " — 전체 입체 결과는 VTK로 저장해 ParaView에서 보세요", (y ? "x_mm,z_mm," : "x_mm,y_mm,") + head];
+      for (let j = 0; j < S2.g.ny; j++) for (let i = 0; i < S2.g.nx; i++) {
+        const p = cellXY(S2.g, i, j);
+        rows.push(p[0].toFixed(4) + "," + p[1].toFixed(4) + "," + Number(S2.u[j * S2.g.nx + i].toPrecision(6)));
+      }
+      return "\ufeff" + rows.join("\n") + "\n";
+    }
     const g = J.g, F = resultFields(J);
     const head = ["x_mm", "y_mm"].concat(F.sc.map(function (c) { return c.name + " [" + c.unit + "]"; }), [F.vec.name + "_x", F.vec.name + "_y"]);
     const out = ["# " + statsText(J).replace(/\n/g, " "), head.join(",")];
@@ -524,7 +842,7 @@
 
   function exportResult(format) {
     if (!job) { CAD.message("먼저 시뮬레이션을 실행하세요"); return false; }
-    const base = CAD.safeName() + "-" + job.kind;
+    const base = CAD.safeName() + "-" + job.kind + (job.dim3 ? "-3d" : "");
     if (format === "vtk") CAD.download(base + ".vtk", makeVtk(job), "text/plain");
     else if (format === "csv") CAD.download(base + ".csv", makeCsv(job), "text/csv");
     else if (format === "png") {
@@ -543,7 +861,7 @@
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(r.width * dpr);
     canvas.height = Math.round(r.height * dpr);
-    if (job) { if (job.kind === "cfd") drawCfd(job); else drawField(job); }
+    if (job) { if (job.kind === "cfd") drawCfd(job); else if (job.dim3) drawField3d(job); else drawField(job); }
   }
 
   function init() {
@@ -562,6 +880,15 @@
     simExport: exportResult,
     simVtk: function () { return job ? makeVtk(job) : null; },
     simCsv: function () { return job ? makeCsv(job) : null; },
+    simSlice: function (axis, t) {
+      if (!job || !job.dim3) return false;
+      if (axis) job.slice.axis = axis;
+      if (t !== undefined) job.slice.t = Math.max(0, Math.min(1, Number(t)));
+      drawField3d(job);
+      document.dispatchEvent(new CustomEvent("sim-progress"));
+      return job.view.label;
+    },
+    simProbe: function (x, y, z) { return job && job.dim3 ? probe3d(job, x, y, z) : null; },
     simSnapshot: function () { return canvas ? canvas.toDataURL("image/png") : null; },
   });
 })();

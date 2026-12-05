@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-version="3">
+<html lang="ko" data-version="4">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="웹 CAD">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <!-- ?v=숫자: 파일을 고칠 때마다 올림 (휴대폰 캐시 때문) -->
-  <link rel="stylesheet" href="cad.css?v=3">
+  <link rel="stylesheet" href="cad.css?v=4">
 </head>
 <body>
   <header class="top">
@@ -67,6 +67,8 @@
         <button type="button" data-tool="scale"><span class="ic">⤢</span>크기</button>
         <button type="button" data-tool="mirror"><span class="ic">⇋</span>대칭</button>
         <button type="button" data-tool="offset"><span class="ic">⫴</span>간격</button>
+        <button type="button" data-tool="fillet"><span class="ic">◜</span>모깎기</button>
+        <button type="button" data-tool="join"><span class="ic">⛓</span>합치기</button>
         <button type="button" data-tool="dist"><span class="ic">📏</span>거리</button>
         <button type="button" data-act="erase"><span class="ic">✕</span>지우기</button>
       </div>
@@ -110,6 +112,12 @@
             <option value="cfd">유체 흐름 (CFD)</option>
           </select>
         </label>
+        <label class="only-3dable">공간
+          <select name="space">
+            <option value="2d">2D 평면</option>
+            <option value="3d">3D 입체</option>
+          </select>
+        </label>
         <label>해상도
           <select name="res">
             <option value="5000">빠름</option>
@@ -130,6 +138,14 @@
         <button type="button" id="sim-stop" class="ghost">■ 정지</button>
       </form>
       <div class="canvas-wrap"><canvas id="sim-canvas"></canvas></div>
+      <div id="sim-slice" class="slice-bar" hidden>
+        <select id="sim-axis" aria-label="단면 방향">
+          <option value="z">위에서 본 단면</option>
+          <option value="y">앞에서 본 단면</option>
+        </select>
+        <input id="sim-slice-pos" type="range" min="0" max="1" step="0.005" aria-label="단면 위치">
+        <span id="sim-slice-label" class="slice-label"></span>
+      </div>
       <p id="sim-stats" class="stats"></p>
       <div class="toolbar small">
         <span class="grp">결과 저장</span>
@@ -240,28 +256,30 @@
       <div class="grid2">
         <button type="button" data-example="plate">구멍 뚫린 판 (3D)</button>
         <button type="button" data-example="cap">평행판 커패시터 (전기장)</button>
+        <button type="button" data-example="cap3d">평행판 축전기 (3D 전기장)</button>
+        <button type="button" data-example="bracket">브래킷: 모깎기·장공 (3D·STEP)</button>
         <button type="button" data-example="wire">평행 전선 (자기장)</button>
         <button type="button" data-example="cyl">원기둥 주위 흐름 (CFD)</button>
         <button type="button" data-example="heat">방열판 (열전도)</button>
         <button type="button" data-example="room">방 평면도</button>
       </div>
       <h3>명령어</h3>
-      <p class="hint">L 선 · PL 폴리선 · REC 사각형 · C 원 · A 호 · T 글자 · DIM 치수 · DDI Ø치수 · M 이동 · CO 복사 · RO 회전 · SC 크기 · MI 대칭 · O 간격 · DI 거리 · E 지우기 · Z 전체 보기 · U 되돌리기<br>
+      <p class="hint">L 선 · PL 폴리선 · REC 사각형 · C 원 · A 호 · T 글자 · DIM 치수 · DDI Ø치수 · M 이동 · CO 복사 · RO 회전 · SC 크기 · MI 대칭 · O 간격 · F 모깎기(P=모든 꼭짓점) · J 합치기 · DI 거리 · E 지우기 · Z 전체 보기 · U 되돌리기<br>
       좌표: <b>100,50</b> 절대 · <b>@100,0</b> 상대 · <b>@80&lt;30</b> 거리&lt;각도 · 숫자만 = 커서 방향으로 그 거리<br>
       손가락 둘로 확대·이동, 컴퓨터는 휠·오른쪽 끌기.</p>
-      <p class="hint ver">웹 CAD v3 · 데이터는 이 기기에만 저장돼요</p>
+      <p class="hint ver">웹 CAD v4 · 데이터는 이 기기에만 저장돼요</p>
       <input id="file-open" type="file" accept=".json,.dxf,application/json" hidden>
     </div>
   </aside>
 
-  <script src="vendor/three.min.js?v=3"></script>
-  <script src="core.js?v=3"></script>
-  <script src="view2d.js?v=3"></script>
-  <script src="export.js?v=3"></script>
-  <script src="view3d.js?v=3"></script>
-  <script src="step.js?v=3"></script>
-  <script src="sim.js?v=3"></script>
-  <script src="ai.js?v=3"></script>
-  <script src="app.js?v=3"></script>
+  <script src="vendor/three.min.js?v=4"></script>
+  <script src="core.js?v=4"></script>
+  <script src="view2d.js?v=4"></script>
+  <script src="export.js?v=4"></script>
+  <script src="view3d.js?v=4"></script>
+  <script src="step.js?v=4"></script>
+  <script src="sim.js?v=4"></script>
+  <script src="ai.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

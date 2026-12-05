@@ -271,15 +271,16 @@ backup.js     데이터 백업 (내보내기/불러오기)
 
 ## 웹 CAD (`cad/`)
 같은 저장소의 별도 앱. 주소: https://286y8wb8d2-cell.github.io/Go/cad/ (홈 화면에 따로 추가)
-- **도면(2D):** 선·폴리선·사각형·원·호·글자·치수(길이·Ø지름·R반지름), 이동·복사·회전·크기·대칭·간격 띄우기·거리 재기, 층(레이어, 선 종류: 실선·중심선·숨은선·가상선, 기계 도면 기본 층 만들기), 점 잡기·격자·직교, 되돌리기.
+- **도면(2D):** 선·폴리선·사각형·원·호·글자·치수(길이·Ø지름·R반지름), 곡선 구간이 있는 폴리선, 이동·복사·회전·크기·대칭·간격 띄우기·모깎기(F, P=모든 꼭짓점)·합치기(J)·거리 재기, 층(레이어, 선 종류: 실선·중심선·숨은선·가상선, 기계 도면 기본 층 만들기), 점 잡기·격자·직교, 되돌리기.
   오토캐드처럼 명령줄 사용 (L, C, REC, @100,0, @80<30 …).
 - **AI 설계 도우미:** Claude와 대화하며 같이 그림 (도형 추가·수정·시뮬레이션·내보내기를 AI가 직접 실행, 손 스케치 사진도 가능).
   이미 보낸 대화는 재사용(캐싱)해 요금을 줄이고, 답마다 추정 요금(이번 요청·오늘·이번 달)을 보여 줌 (`cad-ai-usage`).
   Anthropic API 키가 필요하고 이 기기에만 저장됨 (`cad-api-key`).
 - **3D:** 닫힌 도형에 높이 → 입체 (안쪽 원은 구멍), 열린 선 + 높이 → 벽. STEP(솔리드)·STL·OBJ 내보내기.
-- **해석(2D 근사):** 정전기장(전압), 자기장(전류), 열전도(온도), 유체 CFD(격자 볼츠만, 항력·양력계수). 결과는 VTK(ParaView)·CSV(엑셀)·PNG로 저장.
-- **파일:** PDF(A4~A1, 표준 축척 자동, 표제란: 도면번호·재질·작성자), DXF R12(오토캐드·LibreCAD·FreeCAD, 선 종류·한글, 3D 면 선택),
-  STEP AP214(SolidWorks·Inventor·Fusion·FreeCAD·Ansys), STL, OBJ, SVG, 도면 JSON. DXF 불러오기.
+- **해석:** 정전기장(전압), 자기장(전류), 열전도(온도), 유체 CFD(격자 볼츠만, 항력·양력계수) — 2D.
+  전기장·열전도는 **3D 입체**도 가능 (도형 높이·z대로, 경계 근처가 촘촘한 격자, 단면 막대, 정전용량). 평행판 가운데 전기장이 이론값과 맞는지 테스트함. 결과는 VTK(ParaView, 3D는 RECTILINEAR_GRID)·CSV(엑셀, 3D는 보고 있는 단면)·PNG로 저장.
+- **파일:** PDF(A4~A1, 표준 축척 자동, 표제란: 도면번호·재질·작성자), DXF R12(오토캐드·LibreCAD·FreeCAD, 선 종류·한글·곡선 폴리선, 치수는 진짜 DIMENSION 객체 + 블록, 3D 면 선택),
+  STEP AP214(SolidWorks·Inventor·Fusion·FreeCAD·Ansys, 원·곡선 구간은 진짜 원통면), STL, OBJ, SVG, 도면 JSON. DXF 불러오기.
   DWG는 비공개 형식이라 직접 만들지 않음 → DXF를 오토캐드에서 열어 DWG로 저장하거나 ODA File Converter(무료)로 변환. DWF 대신 PDF.
 - 파일: `cad/core.js`(데이터·도형 계산) `view2d.js`(화면·도구·명령줄) `export.js`(PDF·DXF·SVG) `view3d.js`(three.js·STL·OBJ) `step.js`(STEP) `sim.js`(해석) `ai.js`(Claude) `app.js`(화면 연결)
 - 고치면 `cad/index.html`의 `?v=N`과 `data-version`을 올림. 테스트는 `tests/run.cjs`의 `testCad`.

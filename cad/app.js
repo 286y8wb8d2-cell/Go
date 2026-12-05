@@ -178,6 +178,28 @@
         { type: "text", x: 0, y: -10, text: "-100V", size: 6, layer: "접지" },
       ], sim: { kind: "electro" } };
     },
+    cap3d: function () {
+      // 위아래로 겹친 두 판 (간격 10mm) → 3D 전기장·정전용량
+      return { name: "평행판 축전기 3D", layers: [["전극", "#e34948"], ["접지", "#2a78d6"], ["글자", "#eda100"]], entities: [
+        { type: "rect", x: 0, y: 0, w: 60, h: 40, z: 0, height: 2, v: 100, layer: "전극" },
+        { type: "rect", x: 0, y: 0, w: 60, h: 40, z: 12, height: 2, v: 0, layer: "접지" },
+        { type: "text", x: 0, y: 45, text: "아래 판 +100V (z 0~2) · 위 판 0V (z 12~14) · 간격 10mm", size: 3, layer: "글자" },
+      ], sim: { kind: "electro", dimension: "3d" } };
+    },
+    bracket: function () {
+      // 모깎기한 외곽 + 장공 + 구멍 → 3D·STEP에서 곡면이 진짜 원통면
+      const L = [["외곽", "#2a78d6"], ["구멍", "#eb6834"], ["치수", "#1baf7a"]];
+      const s = 0.41421356237;
+      return { name: "브래킷 (모깎기·장공)", layers: L, entities: [
+        { type: "polyline", closed: true, height: 8, layer: "외곽", pts: [[10, 0], [110, 0], [120, 10], [120, 60], [110, 70], [10, 70], [0, 60], [0, 10]], bulges: [0, s, 0, s, 0, s, 0, s] },
+        { type: "polyline", closed: true, layer: "구멍", pts: [[30, 28], [60, 28], [60, 42], [30, 42]], bulges: [0, 1, 0, 1] },
+        { type: "circle", cx: 95, cy: 35, r: 8, layer: "구멍" },
+        { type: "dim", x1: 0, y1: 0, x2: 120, y2: 0, off: -12, layer: "치수" },
+        { type: "dim", x1: 0, y1: 70, x2: 0, y2: 0, off: -12, layer: "치수" },
+        { type: "dimrad", cx: 110, cy: 60, r: 10, ang: 45, layer: "치수" },
+        { type: "dimdia", cx: 95, cy: 35, r: 8, ang: -45, layer: "치수" },
+      ] };
+    },
     wire: function () {
       return { name: "평행 전선", layers: [["전선", "#eb6834"]], entities: [
         { type: "circle", cx: -30, cy: 0, r: 5, i: 100, layer: "전선" },
@@ -238,6 +260,7 @@
     electro: "도형을 선택하고 속성에서 <b>전압</b>을 넣으세요(예: +100, 0). 바깥 경계는 0V. 색은 전위, 검은 선은 등전위선, 화살표는 전기장 방향.",
     magnet: "도선 단면(원·사각형)에 <b>전류</b>[A]를 넣으세요. +는 화면 밖으로 나오는 방향. 색은 자속밀도 |B|, 선은 자기력선.",
     heat: "도형에 <b>온도</b>를 넣으면 그 온도로 고정돼요. 바깥은 주변 온도. 색은 온도, 화살표는 열이 흐르는 방향(정상 상태).",
+    space3d: "<br><b>3D 입체:</b> 도형의 높이·바닥(z)대로 입체 공간에서 계산해요(높이 없는 도형은 얇은 판). 아래 막대로 단면 위치를 옮겨 보고, 전체 결과는 VTK로 저장해 ParaView에서 보세요.",
     cfd: "왼쪽에서 바람이 불어요. 보이는 도형이 모두 장애물(속성의 '유체 장애물' 해제 가능). 레이놀즈수가 크면(≈100 이상) 뒤쪽에 소용돌이가 생겨요.",
   };
   function updateSimForm() {
@@ -245,7 +268,9 @@
     const k = f.kind.value;
     f.querySelectorAll(".only-cfd").forEach(function (el) { el.hidden = k !== "cfd"; });
     f.querySelectorAll(".only-heat").forEach(function (el) { el.hidden = k !== "heat"; });
-    $("sim-help").innerHTML = SIM_HELP[k];
+    const can3 = k === "electro" || k === "heat";
+    f.querySelectorAll(".only-3dable").forEach(function (el) { el.hidden = !can3; });
+    $("sim-help").innerHTML = SIM_HELP[k] + (can3 && f.space.value === "3d" ? SIM_HELP.space3d : "");
   }
   function setSimForm(p) {
     const f = $("sim-form");
@@ -258,6 +283,7 @@
     if (p.reynolds) f.re.value = p.reynolds;
     if (p.show) f.show.value = p.show;
     if (p.ambient !== undefined) f.ambient.value = p.ambient;
+    f.space.value = p.dimension === "3d" ? "3d" : "2d";
     updateSimForm();
   }
   CAD.setSimForm = setSimForm;
@@ -392,12 +418,27 @@
       });
     });
 
-    $("sim-form").addEventListener("change", function (ev) { if (ev.target.name === "kind") updateSimForm(); });
+    $("sim-form").addEventListener("change", function (ev) { if (ev.target.name === "kind" || ev.target.name === "space") updateSimForm(); });
+    // 3D 결과: 단면 막대
+    function syncSlice() {
+      const j = CAD.simJob();
+      const bar = $("sim-slice");
+      bar.hidden = !(j && j.dim3);
+      if (bar.hidden) return;
+      $("sim-axis").value = j.slice.axis;
+      if (document.activeElement !== $("sim-slice-pos")) $("sim-slice-pos").value = j.slice.t;
+      $("sim-slice-label").textContent = j.view ? j.view.label.replace(/^.*\((.*)\).*$/, "$1") : "";
+    }
+    document.addEventListener("sim-progress", syncSlice);
+    $("sim-slice-pos").addEventListener("input", function () { CAD.simSlice(null, this.value); syncSlice(); });
+    $("sim-axis").addEventListener("change", function () { CAD.simSlice(this.value, 0.5); $("sim-slice-pos").value = 0.5; syncSlice(); });
     $("sim-form").addEventListener("submit", function (ev) {
       ev.preventDefault();
       const f = $("sim-form");
       try {
-        CAD.simStart({ kind: f.kind.value, res: f.res.value, re: f.re.value, show: f.show.value, ambient: f.ambient.value });
+        const dim3 = f.space.value === "3d" && (f.kind.value === "electro" || f.kind.value === "heat");
+        CAD.simStart({ kind: f.kind.value, res: f.res.value, re: f.re.value, show: f.show.value, ambient: f.ambient.value, dim3: dim3 });
+        syncSlice();
       } catch (err) {
         $("sim-stats").textContent = err.message;
       }

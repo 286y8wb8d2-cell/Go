@@ -395,6 +395,43 @@ async function testCad(browser) {
   check("CAD: STEP 솔리드 (원통면 포함)", v3.step >= 1 && v3.brep, JSON.stringify(v3));
   check("CAD: OBJ", v3.obj);
   check("CAD: PDF 표제란 (도면번호·재질)", v3.pdf);
+  // v4: 모깎기(명령줄 F → 10 → P → 사각형 누르기), 합치기, 곡선 폴리선 → STEP 원통면 / DXF 진짜 치수
+  await page.click('[data-view="2d"]');
+  await page.evaluate(() => { CAD.replaceDoc(CAD.newDoc()); CAD.add({ type: "rect", x: 0, y: 0, w: 100, h: 60, height: 8 }); CAD.zoomExtents(); });
+  for (const cmd of ["F", "10", "P"]) { await page.fill("#cmd-input", cmd); await page.press("#cmd-input", "Enter"); }
+  const edge = await page.evaluate(() => CAD.toScreen(100, 30));
+  const cbox = await page.$eval("#cad-canvas", (c) => { const r = c.getBoundingClientRect(); return [r.left, r.top]; });
+  await page.mouse.click(cbox[0] + edge[0], cbox[1] + edge[1]);
+  const fil = await page.evaluate(() => { const e = CAD.state.doc.entities[0]; return { type: e.type, arcs: (e.bulges || []).filter((b) => Math.abs(b - 0.41421356) < 1e-6).length, area: CAD.measure(e).area }; });
+  check("CAD: 모깎기 R10 (모든 꼭짓점)", fil.type === "polyline" && fil.arcs === 4 && Math.abs(fil.area - (6000 - (400 - 100 * Math.PI))) < 1e-6, JSON.stringify(fil));
+  const v4 = await page.evaluate(() => {
+    CAD.add({ type: "line", x1: 200, y1: 0, x2: 250, y2: 0 });
+    CAD.add({ type: "arc", cx: 250, cy: 10, r: 10, a1: -90, a2: 0 });
+    CAD.add({ type: "line", x1: 260, y1: 10, x2: 260, y2: 50 });
+    CAD.add({ type: "line", x1: 260, y1: 50, x2: 200, y2: 50 });
+    CAD.add({ type: "line", x1: 200, y1: 50, x2: 200, y2: 0 });
+    CAD.state.selection = new Set(CAD.state.doc.entities.slice(1).map((e) => e.id));
+    CAD.setTool("join");
+    const j = CAD.state.doc.entities.find((e) => e.type === "polyline" && e.pts.length === 5);
+    if (j) j.height = 5;
+    CAD.add({ type: "polyline", closed: true, pts: [[30, 25], [60, 25], [60, 35], [30, 35]], bulges: [0, 1, 0, 1] }); // 장공 구멍
+    CAD.add({ type: "dimrad", cx: 90, cy: 50, r: 10, ang: 45 });
+    CAD.add({ type: "dim", x1: 0, y1: 0, x2: 100, y2: 0, off: -10 });
+    const step = CAD.makeStep("v4");
+    const dxf = CAD.makeDxf();
+    const back = CAD.parseDxf(dxf);
+    return {
+      joined: Boolean(j && j.closed && Math.abs(CAD.measure(j).area - (3000 - (100 - 25 * Math.PI))) < 1e-6), n: CAD.state.doc.entities.length,
+      solids: step.solids, cyl: (step.text.match(/CYLINDRICAL_SURFACE/g) || []).length,
+      dimension: (dxf.match(/\nDIMENSION\r?\n/g) || []).length, blocks: /\nBLOCKS\r?\n/.test(dxf) && /\n\*D1\r?\n/.test(dxf), bulge: /\n42\r?\n0\.414214\r?\n/.test(dxf),
+      backDims: back.entities.filter((e) => e.type === "dim" || e.type === "dimrad").map((e) => e.type + ":" + Math.round(e.type === "dim" ? Math.hypot(e.x2 - e.x1, e.y2 - e.y1) : e.r)).join(","),
+      backBulge: back.entities.some((e) => e.type === "polyline" && e.pts.some((q) => Math.abs(q[2] - 0.41421356) < 1e-5)),
+    };
+  });
+  check("CAD: 합치기 → 닫힌 곡선 폴리선", v4.joined, JSON.stringify(v4));
+  check("CAD: STEP 곡선 외곽 → 원통면 (모깎기 4 + 합친 1 + 장공 2)", v4.solids === 2 && v4.cyl >= 7, JSON.stringify(v4));
+  check("CAD: DXF 진짜 치수(DIMENSION+블록)·곡선(bulge)", v4.dimension === 2 && v4.blocks && v4.bulge, JSON.stringify(v4));
+  check("CAD: DXF 다시 읽기 (치수·곡선 유지)", v4.backDims === "dimrad:10,dim:100" && v4.backBulge, JSON.stringify(v4));
   await page.click("#btn-menu");
   await page.click('[data-example="cap"]');
   const sim = await page.evaluate(() => CAD.simRunToEnd({ kind: "electro", res: 3000 }, 3000));
@@ -402,6 +439,17 @@ async function testCad(browser) {
   const res = await page.evaluate(() => ({ vtk: CAD.simVtk(), csv: CAD.simCsv() }));
   check("CAD: 결과 VTK (ParaView)", /^# vtk DataFile/.test(res.vtk) && /STRUCTURED_POINTS/.test(res.vtk) && /SCALARS potential/.test(res.vtk), res.vtk.slice(0, 200));
   check("CAD: 결과 CSV (엑셀)", res.csv.split("\n").length > 100 && /x_mm/.test(res.csv.slice(0, 400)), res.csv.slice(0, 300));
+  // 3D 해석: 평행판 축전기 (간격 10mm, 100V) → 가운데 전기장 = 10 V/mm
+  await page.click("#btn-menu");
+  await page.click('[data-example="cap3d"]');
+  await page.click('[data-view="sim"]');
+  await page.click("#sim-run");
+  await page.waitForFunction(() => /수렴/.test(document.getElementById("sim-stats").textContent), null, { timeout: 20000 });
+  const s3 = await page.evaluate(() => ({ text: document.getElementById("sim-stats").textContent, ez: CAD.simProbe(30, 20, 7).field[2], bar: !document.getElementById("sim-slice").hidden, vtk: CAD.simVtk().slice(0, 200) }));
+  check("CAD: 3D 전기장 (평행판 가운데 10 V/mm ±2%)", /3D 격자/.test(s3.text) && /정전용량/.test(s3.text) && Math.abs(s3.ez - 10) < 0.2 && s3.bar, JSON.stringify(s3));
+  check("CAD: 3D 결과 VTK (RECTILINEAR_GRID)", /RECTILINEAR_GRID/.test(s3.vtk) && /DIMENSIONS \d+ \d+ \d+/.test(s3.vtk));
+  await page.selectOption("#sim-axis", "y");
+  check("CAD: 3D 단면 바꾸기", /앞에서 본 단면/.test(await page.evaluate(() => CAD.simJob().view.label)));
   const cfd = await page.evaluate(() => { CAD.showView("sim"); return CAD.simRunToEnd({ kind: "cfd", res: 3000, re: 80 }, 1500); });
   check("CAD: 유체 시뮬레이션", /레이놀즈수/.test(cfd) && !/불안정/.test(cfd), cfd);
   // AI: 가짜 응답으로 도구 실행 흐름 확인

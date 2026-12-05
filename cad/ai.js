@@ -37,6 +37,7 @@
     "- 도형: line(x1,y1,x2,y2) · rect(x,y=왼쪽 아래 모서리, w,h) · circle(cx,cy,r) · arc(cx,cy,r,a1,a2: a1에서 반시계로 a2까지) ·",
     "  polyline(pts=[[x,y],...], closed) · text(x,y=글자 왼쪽 아래, text, size=글자 높이) · dim(x1,y1,x2,y2 두 점 사이 치수, off=치수선을 띄울 거리, 왼쪽(반시계 방향 법선)이 +) ·",
     "  dimdia(cx,cy,r,ang: 원의 지름 치수 Ø, ang=지시선 각도) · dimrad(cx,cy,r,ang: 호·필렛의 반지름 치수 R).",
+    "- polyline은 bulges로 곡선 구간을 가질 수 있음 (장공·둥근 모서리 외곽). 모서리를 둥글게 하려면 fillet_corners, 맞닿은 선·호를 하나의 닫힌 외곽으로 만들려면 join_entities를 쓰세요. 닫힌 외곽 + height = 입체(STEP에서 곡면은 진짜 원통면).",
     "- 층마다 선 종류(linetype): continuous 실선 · center 중심선(일점쇄선) · hidden 숨은선(파선) · phantom 가상선. 기계 도면은 외형선·중심선·숨은선·치수·글자 층으로 나누고 구멍·원에는 중심선을 그리세요.",
     "- 도면 정보(표제란): set_drawing_info로 이름·도면번호·재질·작성자·비고를 넣을 수 있음.",
     "- 모든 도형에 layer(층 이름)를 줄 수 있음. 외곽선·중심선·치수·글자처럼 층을 나눠 쓰면 좋음.",
@@ -49,7 +50,7 @@
     "- 도형은 add_entities로 한 번에 여러 개 넣으세요. 치수(dim)와 글자도 실제 도면처럼 넣으면 좋습니다.",
     "- 그린 뒤에는 look으로 그림을 보고 겹침·빠진 부분이 없는지 직접 확인하고 고치세요.",
     "- 요구가 모호하면 합리적인 표준 치수로 먼저 그려 보고, 어떤 가정을 했는지 짧게 알려 주세요.",
-    "- 실제 공학 판단(강도, 공차, 안전)이 필요한 부분은 근거와 한계를 함께 말하세요. 이 앱의 시뮬레이션은 2D 근사입니다.",
+    "- 실제 공학 판단(강도, 공차, 안전)이 필요한 부분은 근거와 한계를 함께 말하세요. 이 앱의 시뮬레이션은 균일 매질 근사(2D, 또는 전기장·열은 3D)입니다. 정밀 검토는 VTK로 저장해 전문 해석 도구에서 확인하라고 안내하세요.",
     "- 답은 짧게: 무엇을 그렸는지, 다음에 해 볼 만한 것 한두 가지.",
   ].join("\n");
 
@@ -61,6 +62,7 @@
       x1: NUM, y1: NUM, x2: NUM, y2: NUM, x: NUM, y: NUM, w: NUM, h: { type: "number", description: "rect의 세로 길이 (3D 높이가 아님)" },
       cx: NUM, cy: NUM, r: NUM, a1: NUM, a2: NUM, off: NUM, size: NUM, ang: { type: "number", description: "dimdia/dimrad 지시선 각도(도)" },
       pts: { type: "array", items: { type: "array", items: NUM } },
+      bulges: { type: "array", items: NUM, description: "polyline 곡선 구간: bulges[i] = 점 i→i+1 구간의 tan(호 각도/4). 0 직선, +1 반시계 반원, -1 시계 반원, 0.4142 = 반시계 90°" },
       closed: { type: "boolean" },
       text: { type: "string" },
       layer: { type: "string" },
@@ -114,6 +116,16 @@
       },
     },
     {
+      name: "fillet_corners",
+      description: "사각형·폴리선의 꼭짓점을 반지름 radius로 둥글게(모깎기) 합니다. vertex(0부터)를 주면 그 꼭짓점만, 없으면 가능한 모든 꼭짓점.",
+      input_schema: { type: "object", properties: { id: { type: "integer" }, radius: NUM, vertex: { type: "integer" } }, required: ["id", "radius"] },
+    },
+    {
+      name: "join_entities",
+      description: "끝이 맞닿은 선·호·열린 폴리선을 하나의 폴리선으로 합칩니다 (고리가 되면 닫힌 폴리선 → 높이를 주면 입체).",
+      input_schema: { type: "object", properties: { ids: { type: "array", items: { type: "integer" } } }, required: ["ids"] },
+    },
+    {
       name: "set_layer",
       description: "층을 만들거나 바꿉니다. color는 #rrggbb, linetype은 선 종류, current=true면 이후 새 도형의 기본 층, hidden=true면 숨김.",
       input_schema: { type: "object", properties: { name: { type: "string" }, color: { type: "string" }, linetype: { type: "string", enum: ["continuous", "center", "hidden", "phantom"] }, current: { type: "boolean" }, hidden: { type: "boolean" } }, required: ["name"] },
@@ -126,10 +138,10 @@
     },
     {
       name: "run_simulation",
-      description: "2D 시뮬레이션을 실행하고 결과 숫자와 그림을 받습니다. kind: electro(정전기장, v 필요) · magnet(자기장, i 필요) · heat(열전도, t 필요) · cfd(유체). resolution=격자 칸 수(기본 12000), reynolds(cfd, 기본 100), show(cfd: speed|vort|press), ambient(heat 주변 온도, 기본 20).",
+      description: "시뮬레이션을 실행하고 결과 숫자와 그림을 받습니다. kind: electro(정전기장, v 필요) · magnet(자기장, i 필요) · heat(열전도, t 필요) · cfd(유체). dimension='3d'면 electro·heat를 도형의 높이·z대로 3D 입체 공간에서 계산 (단면: slice_axis z=위에서 | y=앞에서, slice_position 0~1). 3D 전기장은 전극이 하나(+0V)면 정전용량도 알려 줌. resolution=격자 칸 수(기본 12000, 3D는 ×10), reynolds(cfd, 기본 100), show(cfd: speed|vort|press), ambient(heat 주변 온도, 기본 20).",
       input_schema: {
         type: "object",
-        properties: { kind: { type: "string", enum: ["electro", "magnet", "heat", "cfd"] }, resolution: NUM, reynolds: NUM, show: { type: "string", enum: ["speed", "vort", "press"] }, ambient: NUM },
+        properties: { kind: { type: "string", enum: ["electro", "magnet", "heat", "cfd"] }, dimension: { type: "string", enum: ["2d", "3d"] }, slice_axis: { type: "string", enum: ["z", "y"] }, slice_position: NUM, resolution: NUM, reynolds: NUM, show: { type: "string", enum: ["speed", "vort", "press"] }, ambient: NUM },
         required: ["kind"],
       },
     },
@@ -231,6 +243,35 @@
       case "delete_entities":
         CAD.remove(input.ids || []);
         return JSON.stringify({ deleted: input.ids || [] });
+      case "fillet_corners": {
+        const e = idsToEntities([input.id])[0];
+        if (!e || (e.type !== "rect" && e.type !== "polyline")) throw new Error("사각형이나 폴리선 id가 필요해요");
+        const r = Number(input.radius);
+        if (!(r > 0)) throw new Error("radius는 0보다 커야 함");
+        if (input.vertex === undefined || input.vertex === null) {
+          const c = CAD.filletAll(e, r);
+          CAD.changed();
+          return JSON.stringify({ filleted: c, entity: toAi(e) });
+        }
+        const work = JSON.parse(JSON.stringify(e));
+        CAD.toPolyline(work);
+        const res = CAD.filletVertex(work, Number(input.vertex), r);
+        if (res !== true) throw new Error(res);
+        Object.keys(e).forEach(function (k) { if (k !== "id") delete e[k]; });
+        Object.assign(e, work, { id: e.id });
+        CAD.changed();
+        return JSON.stringify({ entity: toAi(e) });
+      }
+      case "join_entities": {
+        const res = CAD.joinEntities(idsToEntities(input.ids));
+        if (!res.length) throw new Error("끝이 맞닿은 도형이 2개 이상 있어야 해요");
+        const gone = new Set();
+        res.forEach(function (r) { r.used.forEach(function (id) { gone.add(id); }); });
+        S.doc.entities = S.doc.entities.filter(function (e) { return !gone.has(e.id); });
+        const made = res.map(function (r) { const e = CAD.normalize(r.poly); e.layer = r.poly.layer; e.id = S.doc.nextId++; S.doc.entities.push(e); return toAi(e); });
+        CAD.changed();
+        return JSON.stringify({ created: made, removed: Array.from(gone) });
+      }
       case "transform_entities": {
         const list = idsToEntities(input.ids);
         const n = Number;
@@ -279,7 +320,11 @@
       case "run_simulation": {
         CAD.showView("sim");
         CAD.setSimForm && CAD.setSimForm(input);
-        const text = CAD.simRunToEnd({ kind: input.kind, res: input.resolution, re: input.reynolds, show: input.show, ambient: input.ambient }, 5000);
+        const slice = {};
+        if (input.slice_axis) slice.axis = input.slice_axis;
+        if (input.slice_position !== undefined) slice.t = Number(input.slice_position);
+        const text = CAD.simRunToEnd({ kind: input.kind, res: input.resolution, re: input.reynolds, show: input.show, ambient: input.ambient, dimension: input.dimension, slice: slice }, input.dimension === "3d" ? 8000 : 5000);
+        document.dispatchEvent(new CustomEvent("sim-progress"));
         return [{ type: "text", text: text }, img(CAD.simSnapshot())];
       }
       case "show_view":
@@ -339,7 +384,7 @@
   const TOOL_LABEL = {
     get_drawing: "도면 읽는 중", look: "그림 확인", add_entities: "도형 추가", update_entities: "도형 수정", delete_entities: "도형 삭제",
     transform_entities: "도형 변형", set_layer: "층 설정", clear_drawing: "도면 비우기", set_drawing_name: "이름 정하기",
-    run_simulation: "시뮬레이션", show_view: "화면 전환", export_file: "파일 만들기", set_drawing_info: "도면 정보",
+    run_simulation: "시뮬레이션", show_view: "화면 전환", export_file: "파일 만들기", set_drawing_info: "도면 정보", fillet_corners: "모깎기", join_entities: "합치기",
   };
 
   async function send(text) {

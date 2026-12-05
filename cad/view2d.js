@@ -21,6 +21,7 @@
   function toScreen(x, y) {
     return [W / 2 + (x - view.cx) * view.scale, H / 2 - (y - view.cy) * view.scale];
   }
+  CAD.toScreen = function (x, y) { return toScreen(x, y); };
   function toWorld(sx, sy) {
     return [view.cx + (sx - W / 2) / view.scale, view.cy - (sy - H / 2) / view.scale];
   }
@@ -544,7 +545,7 @@
         if (t.dist == null) { message("먼저 거리를 숫자로 입력하세요"); return; }
         if (!t.target) {
           const e = pick(sx, sy);
-          if (!e || ["line", "circle", "arc", "rect"].indexOf(e.type) < 0) { message("선·원·호·사각형을 눌러 주세요"); return; }
+          if (!e || ["line", "circle", "arc", "rect", "polyline"].indexOf(e.type) < 0) { message("선·원·호·사각형·폴리선을 눌러 주세요"); return; }
           t.target = e; S.selection = new Set([e.id]); t.prompt = "어느 쪽으로? (그쪽을 누르세요)";
           return;
         }
@@ -552,6 +553,63 @@
         if (n) CAD.add(n); else message("이 방향으로는 만들 수 없어요");
         t.target = null; S.selection.clear(); t.prompt = "띄울 도형을 누르세요 (끝내려면 확인)";
       },
+    },
+    fillet: {
+      label: "모깎기", alias: ["F", "FILLET"],
+      start: function () { return { name: "fillet", r: lastFillet, all: false, first: null, prompt: filletPrompt(lastFillet, false) }; },
+      number: function (t, n) {
+        if (!(n >= 0)) return false;
+        t.r = lastFillet = n; t.prompt = filletPrompt(n, t.all);
+        return true;
+      },
+      keyword: function (t, up) {
+        if (up === "P" || up === "모두" || up === "ALL") { t.all = !t.all; t.prompt = filletPrompt(t.r, t.all); return true; }
+        return false;
+      },
+      point: function (t, p, sx, sy) {
+        const e = pick(sx, sy);
+        if (!e) { message("선·사각형·폴리선을 눌러 주세요"); return; }
+        if (e.type === "rect" || e.type === "polyline") {
+          if (!(t.r > 0)) { message("반지름을 숫자로 입력하세요"); return; }
+          CAD.checkpoint();
+          if (t.all) {
+            const c = CAD.filletAll(e, t.r);
+            if (!c) { message("둥글게 할 수 있는 꼭짓점이 없어요 (반지름이 너무 큰지 확인)"); return; }
+            message(c + "개 꼭짓점을 R" + CAD.fmt(t.r) + "로 둥글게 했어요");
+          } else {
+            const work = JSON.parse(JSON.stringify(e));
+            CAD.toPolyline(work);
+            let bi = -1, bd = Infinity;
+            work.pts.forEach(function (q, i) { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < bd) { bd = d; bi = i; } });
+            const res = CAD.filletVertex(work, bi, t.r);
+            if (res !== true) { message(res); return; }
+            Object.keys(e).forEach(function (k) { if (k !== "id") delete e[k]; });
+            Object.assign(e, work, { id: e.id });
+          }
+          CAD.changed();
+          return;
+        }
+        if (e.type !== "line") { message("선·사각형·폴리선만 모깎기할 수 있어요"); return; }
+        if (!t.first) { t.first = { e: e, p: p }; S.selection = new Set([e.id]); t.prompt = "둘째 선을 누르세요 (남길 쪽)"; return; }
+        if (t.first.e === e) { message("다른 선을 눌러 주세요"); return; }
+        const a = JSON.parse(JSON.stringify(t.first.e)), b = JSON.parse(JSON.stringify(e));
+        const arc = CAD.filletLines(a, b, t.r || 0, t.first.p, p);
+        if (typeof arc === "string") { message(arc); return; }
+        CAD.checkpoint();
+        Object.assign(t.first.e, a); Object.assign(e, b);
+        if (arc) CAD.add(arc, true); else CAD.changed();
+        t.first = null; S.selection.clear(); t.prompt = filletPrompt(t.r, t.all);
+      },
+    },
+    join: {
+      label: "합치기", alias: ["J", "JOIN", "PE", "PEDIT"],
+      start: function () {
+        const t = { name: "join", prompt: "합칠 선·호를 누르고 확인 (끝이 맞닿아야 함)" };
+        if (S.selection.size) { t.pending = true; }
+        else t.picking = true;
+        return t;
+      },
+      afterPick: function () { return doJoin(); },
     },
     dimr: {
       label: "Ø치수", alias: ["DDI", "DIMDIA", "DRA", "DIMRAD", "DIA"],
@@ -592,6 +650,26 @@
     const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
     const off = ((p[0] - a[0]) * -dy + (p[1] - a[1]) * dx) / len;
     return { type: "dim", x1: a[0], y1: a[1], x2: b[0], y2: b[1], off: off, layer: dimLayer() };
+  }
+
+  let lastFillet = 5;
+  function filletPrompt(r, all) {
+    return "R" + CAD.fmt(r) + (all ? " · 모든 꼭짓점" : "") + " — 꼭짓점이나 선 두 개를 누르세요 (숫자=반지름, P=" + (all ? "한 꼭짓점씩" : "모든 꼭짓점") + ")";
+  }
+  function doJoin() {
+    const list = selected();
+    const res = CAD.joinEntities(list);
+    if (!res.length) { message("끝이 맞닿은 선·호를 2개 이상 골라 주세요"); return false; }
+    CAD.checkpoint();
+    const gone = new Set();
+    res.forEach(function (r) { r.used.forEach(function (id) { gone.add(id); }); });
+    S.doc.entities = S.doc.entities.filter(function (e) { return !gone.has(e.id); });
+    const made = res.map(function (r) { const e = CAD.normalize(r.poly); e.layer = r.poly.layer; e.id = S.doc.nextId++; S.doc.entities.push(e); return e; });
+    S.selection = new Set(made.map(function (e) { return e.id; }));
+    message(made.map(function (e) { return (e.closed ? "닫힌 " : "") + "폴리선(" + e.pts.length + "점)"; }).join(", ") + "으로 합쳤어요" + (made.some(function (e) { return e.closed; }) ? " — 높이를 넣으면 입체가 돼요" : ""));
+    CAD.changed();
+    endTool();
+    return true;
   }
 
   function finishPline(t, closed) {
@@ -659,6 +737,7 @@
       if (e.w + 2 * k <= 0 || e.h + 2 * k <= 0) return null;
       return { type: "rect", layer: e.layer, x: e.x - k, y: e.y - k, w: e.w + 2 * k, h: e.h + 2 * k };
     }
+    if (e.type === "polyline") return CAD.offsetPolyline(e, d, p);
     return null;
   }
 
@@ -672,6 +751,7 @@
     const def = TOOLS[name] || TOOLS.select;
     tool = def.start();
     if (tool.name === "select") tool.picking = false;
+    if (tool.pending) { tool.pending = false; tool.picking = true; if (def.afterPick(tool)) return; }
     setPrompt(tool.prompt);
     document.querySelectorAll("[data-tool]").forEach(function (b) {
       b.classList.toggle("active", b.dataset.tool === tool.name);
@@ -688,6 +768,7 @@
     const def = TOOLS[tool.name];
     if (tool.picking) {
       if (!S.selection.size) { message("먼저 도형을 눌러 선택하세요"); return; }
+      if (def.afterPick) { def.afterPick(tool); return; }
       tool.picking = false;
       tool.prompt = def.start().prompt.replace(/.*누르고 확인/, "기준점");
       if (tool.name === "mirror") tool.prompt = "대칭선 첫 점";
