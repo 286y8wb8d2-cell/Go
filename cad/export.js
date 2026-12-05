@@ -1,0 +1,446 @@
+// =============================================
+// 파일로 내보내기 / 불러오기
+// - PDF: 라이브러리 없이 직접 만듦 (선은 벡터, 한글 글자는 그림으로 넣음), 표준 축척 자동 선택 + 표제란
+// - DXF: 오토캐드·LibreCAD·FreeCAD에서 열리는 R12 형식 (3D 높이는 두께 값으로 들어감)
+// - SVG, 도면 파일(JSON), PNG(AI에게 보여 줄 그림)
+// =============================================
+(function () {
+  const S = CAD.state;
+
+  function download(name, data, type) {
+    const blob = data instanceof Blob ? data : new Blob([data], { type: type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+
+  function safeName() {
+    return (S.doc.name || "drawing").replace(/[\\/:*?"<>|]/g, "_");
+  }
+
+  function visible() {
+    return S.doc.entities.filter(CAD.layerVisible);
+  }
+
+  // 흰 종이에 안 보이는 밝은 색은 검정으로
+  function paperColor(hex, mono) {
+    if (mono) return [0, 0, 0];
+    const n = parseInt(String(hex).replace("#", ""), 16);
+    let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    if (0.299 * r + 0.587 * g + 0.114 * b > 170) { r = g = b = 0; }
+    return [r / 255, g / 255, b / 255];
+  }
+
+  // 그리기용 선 목록으로 펼치기: [{pts:[[x,y]...], closed, color}] + 글자 [{x,y,size,text,angle,color}]
+  function flatten(list, mono) {
+    const lines = [], texts = [], fills = [];
+    list.forEach(function (e) {
+      const color = paperColor(CAD.layerColor(e), mono);
+      if (e.type === "text") { texts.push({ x: e.x, y: e.y, size: e.size, text: e.text, angle: 0, color: color }); return; }
+      if (e.type === "dim") {
+        const g = CAD.dimGeometry(e);
+        const ext = Math.sign(e.off || 1) * 2;
+        lines.push({ pts: [[e.x1, e.y1], [g.a[0] + g.nx * ext, g.a[1] + g.ny * ext]], color: color, thin: true });
+        lines.push({ pts: [[e.x2, e.y2], [g.b[0] + g.nx * ext, g.b[1] + g.ny * ext]], color: color, thin: true });
+        lines.push({ pts: [g.a, g.b], color: color, thin: true });
+        const L = Math.min(g.len * 0.15, 3.5);
+        const ux = (g.b[0] - g.a[0]) / (g.len || 1), uy = (g.b[1] - g.a[1]) / (g.len || 1);
+        [[g.a, 1], [g.b, -1]].forEach(function (q) {
+          const p = q[0], s = q[1], w = L * 0.3;
+          fills.push({ pts: [p, [p[0] + s * ux * L - uy * w, p[1] + s * uy * L + ux * w], [p[0] + s * ux * L + uy * w, p[1] + s * uy * L - ux * w]], color: color });
+        });
+        const size = Math.max(Math.min(g.len * 0.08, 10), 2.5);
+        const tw = CAD.fmt(g.len).length * size * 0.6;
+        const a = (g.angle * Math.PI) / 180;
+        const off = size * 0.4;
+        texts.push({
+          x: g.mid[0] - Math.cos(a) * tw / 2 - Math.sin(a) * off,
+          y: g.mid[1] - Math.sin(a) * tw / 2 + Math.cos(a) * off,
+          size: size, text: CAD.fmt(g.len), angle: g.angle, color: color, dim: true, mid: g.mid,
+        });
+        return;
+      }
+      if (e.type === "circle") { lines.push({ pts: CAD.outline(e, 96), closed: true, color: color }); return; }
+      if (e.type === "arc") { lines.push({ pts: CAD.outline(e, Math.max(8, Math.round(CAD.arcSweep(e) / 3))), color: color }); return; }
+      lines.push({ pts: CAD.outline(e), closed: CAD.isClosed(e), color: color });
+    });
+    return { lines: lines, texts: texts, fills: fills };
+  }
+
+  // ---------- PDF ----------
+  const PAPERS = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594] };
+  const SCALES = [1000, 500, 200, 100, 50, 20, 10, 5, 2, 1, 1 / 2, 1 / 5, 1 / 10, 1 / 20, 1 / 50, 1 / 100, 1 / 200, 1 / 500, 1 / 1000, 1 / 2000, 1 / 5000];
+
+  function scaleLabel(s) {
+    return s >= 1 ? CAD.fmt(s) + ":1" : "1:" + CAD.fmt(1 / s);
+  }
+
+  function makePdf(options) {
+    options = options || {};
+    const paper = PAPERS[options.paper] || PAPERS.A4;
+    const portrait = options.orientation === "portrait";
+    const pw = portrait ? paper[1] : paper[0], ph = portrait ? paper[0] : paper[1]; // mm
+    const PT = 72 / 25.4;
+    const margin = 10, titleH = 16;
+    const area = [margin + 2, margin + titleH + 2, pw - margin - 2, ph - margin - 2]; // 종이 mm
+    const list = visible();
+    const ex = CAD.extents(list) || [0, 0, 100, 100];
+    const dw = Math.max(ex[2] - ex[0], 1e-6), dh = Math.max(ex[3] - ex[1], 1e-6);
+    const fit = Math.min((area[2] - area[0]) / dw, (area[3] - area[1]) / dh);
+    let s = options.scale > 0 ? options.scale : SCALES.find(function (k) { return k <= fit; }) || fit;
+    const ox = (area[0] + area[2]) / 2 - ((ex[0] + ex[2]) / 2) * s;
+    const oy = (area[1] + area[3]) / 2 - ((ex[1] + ex[3]) / 2) * s;
+    const P = function (x, y) { return [((ox + x * s) * PT).toFixed(2), ((oy + y * s) * PT).toFixed(2)]; };
+
+    const flat = flatten(list, options.mono);
+    const images = []; // 한글 글자 그림
+    let c = "1 J 1 j\n";
+    // 테두리와 표제란
+    c += "0 0 0 RG 0.8 w " + (margin * PT).toFixed(2) + " " + (margin * PT).toFixed(2) + " " + ((pw - 2 * margin) * PT).toFixed(2) + " " + ((ph - 2 * margin) * PT).toFixed(2) + " re S\n";
+    c += "0.5 w " + (margin * PT).toFixed(2) + " " + ((margin + titleH) * PT).toFixed(2) + " m " + ((pw - margin) * PT).toFixed(2) + " " + ((margin + titleH) * PT).toFixed(2) + " l S\n";
+    const col = [pw - margin - 120, pw - margin - 70, pw - margin - 35];
+    col.forEach(function (x) {
+      c += (x * PT).toFixed(2) + " " + (margin * PT).toFixed(2) + " m " + (x * PT).toFixed(2) + " " + ((margin + titleH) * PT).toFixed(2) + " l S\n";
+    });
+    // 그림 (도면 클리핑)
+    c += "q " + (margin * PT).toFixed(2) + " " + ((margin + titleH) * PT).toFixed(2) + " " + ((pw - 2 * margin) * PT).toFixed(2) + " " + ((ph - 2 * margin - titleH) * PT).toFixed(2) + " re W n\n";
+    flat.lines.forEach(function (l) {
+      c += l.color.map(function (v) { return v.toFixed(3); }).join(" ") + " RG " + (l.thin ? "0.25" : "0.5") + " w ";
+      l.pts.forEach(function (p, i) { const q = P(p[0], p[1]); c += q[0] + " " + q[1] + (i ? " l " : " m "); });
+      c += l.closed ? "h S\n" : "S\n";
+    });
+    flat.fills.forEach(function (f) {
+      c += f.color.map(function (v) { return v.toFixed(3); }).join(" ") + " rg ";
+      f.pts.forEach(function (p, i) { const q = P(p[0], p[1]); c += q[0] + " " + q[1] + (i ? " l " : " m "); });
+      c += "h f\n";
+    });
+    flat.texts.forEach(function (t) {
+      if (t.dim) {
+        // 치수 글자는 종이 위 2.5mm로 고정하고 치수선 가운데 위에
+        const size = 2.5, a = (t.angle * Math.PI) / 180, tw = t.text.length * size * 0.55;
+        const m = P(t.mid[0], t.mid[1]);
+        const px = Number(m[0]) + (-Math.cos(a) * tw / 2 - Math.sin(a) * size * 0.4) * PT;
+        const py = Number(m[1]) + (-Math.sin(a) * tw / 2 + Math.cos(a) * size * 0.4) * PT;
+        c += pdfText(t, [px.toFixed(2), py.toFixed(2)], size * PT, images);
+        return;
+      }
+      const size = t.size * s; // 종이 mm
+      if (size < 0.5) return;
+      c += pdfText(t, P(t.x, t.y), size * PT, images);
+    });
+    c += "Q\n";
+    // 표제란 글자
+    const today = new Date();
+    const date = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+    const cells = [
+      [margin + 3, S.doc.name || "도면", 5],
+      [col[0] + 3, "SCALE " + scaleLabel(s), 3.5],
+      [col[1] + 3, "UNIT mm", 3.5],
+      [col[2] + 3, date, 3.2],
+    ];
+    cells.forEach(function (cell) {
+      c += pdfText({ text: cell[1], angle: 0, color: [0, 0, 0] }, [(cell[0] * PT).toFixed(2), ((margin + titleH / 2 - cell[2] / 2.6) * PT).toFixed(2)], cell[2] * PT, images);
+    });
+    c += pdfText({ text: (options.paper || "A4") + " · web-cad", angle: 0, color: [0.4, 0.4, 0.4] }, [((col[0] - 40) * PT).toFixed(2), ((margin + 2.5) * PT).toFixed(2)], 2.4 * PT, images);
+    return { bytes: buildPdf(c, images, pw * PT, ph * PT), scale: s, label: scaleLabel(s) };
+  }
+
+  function isAscii(s) { return /^[\x20-\x7e]*$/.test(s); }
+
+  function pdfText(t, pos, sizePt, images, mono) {
+    const col = t.color.map(function (v) { return v.toFixed(3); }).join(" ");
+    const a = ((t.angle || 0) * Math.PI) / 180;
+    const ca = Math.cos(a).toFixed(4), sa = Math.sin(a).toFixed(4);
+    if (isAscii(t.text)) {
+      const esc = t.text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+      return "BT " + col + " rg /F1 " + sizePt.toFixed(2) + " Tf " + ca + " " + sa + " " + (-sa) + " " + ca + " " + pos[0] + " " + pos[1] + " Tm (" + esc + ") Tj ET\n";
+    }
+    // 한글 등: 캔버스로 글자 그림을 만들어 넣음
+    const img = textImage(t.text, t.color);
+    if (!img) return "";
+    const name = "Im" + (images.length + 1);
+    images.push(Object.assign({ name: name }, img));
+    const h = sizePt * 1.25, w = (h * img.w) / img.h;
+    const dy = -sizePt * 0.25;
+    // 회전 + 크기
+    return "q " + (w * Math.cos(a)).toFixed(3) + " " + (w * Math.sin(a)).toFixed(3) + " " + (-h * Math.sin(a)).toFixed(3) + " " + (h * Math.cos(a)).toFixed(3) + " " +
+      (Number(pos[0]) - dy * Math.sin(a)).toFixed(2) + " " + (Number(pos[1]) + dy * Math.cos(a)).toFixed(2) + " cm /" + name + " Do Q\n";
+  }
+
+  function textImage(text, color) {
+    const px = 64;
+    const cv = document.createElement("canvas");
+    const cx = cv.getContext("2d");
+    const font = px + "px -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
+    cx.font = font;
+    const w = Math.max(1, Math.ceil(cx.measureText(text).width));
+    cv.width = w;
+    cv.height = Math.round(px * 1.25);
+    cx.fillStyle = "#fff";
+    cx.fillRect(0, 0, cv.width, cv.height);
+    cx.font = font;
+    cx.fillStyle = "rgb(" + color.map(function (v) { return Math.round(v * 255); }).join(",") + ")";
+    cx.textBaseline = "alphabetic";
+    cx.fillText(text, 0, px);
+    const url = cv.toDataURL("image/jpeg", 0.92);
+    const bin = atob(url.split(",")[1]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return { w: cv.width, h: cv.height, data: bytes };
+  }
+
+  function buildPdf(content, images, wPt, hPt) {
+    const enc = function (s) {
+      const b = new Uint8Array(s.length);
+      for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 255;
+      return b;
+    };
+    const parts = [];
+    let length = 0;
+    const offsets = [];
+    function push(x) { const b = typeof x === "string" ? enc(x) : x; parts.push(b); length += b.length; }
+    function obj(n, body) { offsets[n] = length; push(n + " 0 obj\n"); [].concat(body).forEach(push); push("\nendobj\n"); }
+
+    push("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n");
+    const imgStart = 6;
+    let xobj = "";
+    images.forEach(function (im, i) { xobj += "/" + im.name + " " + (imgStart + i) + " 0 R "; });
+    obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    obj(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + wPt.toFixed(2) + " " + hPt.toFixed(2) + "] /Resources << /Font << /F1 4 0 R >> /XObject << " + xobj + ">> >> /Contents 5 0 R >>");
+    obj(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+    obj(5, ["<< /Length " + content.length + " >>\nstream\n", content, "\nendstream"]);
+    images.forEach(function (im, i) {
+      obj(imgStart + i, ["<< /Type /XObject /Subtype /Image /Width " + im.w + " /Height " + im.h + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + im.data.length + " >>\nstream\n", im.data, "\nendstream"]);
+    });
+    const count = imgStart + images.length;
+    const xref = length;
+    let x = "xref\n0 " + count + "\n0000000000 65535 f \n";
+    for (let i = 1; i < count; i++) x += String(offsets[i]).padStart(10, "0") + " 00000 n \n";
+    push(x + "trailer\n<< /Size " + count + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n");
+    const out = new Uint8Array(length);
+    let p = 0;
+    parts.forEach(function (b) { out.set(b, p); p += b.length; });
+    return out;
+  }
+
+  // ---------- SVG ----------
+  function makeSvg(mono) {
+    const list = visible();
+    const ex = CAD.extents(list) || [0, 0, 100, 100];
+    const m = Math.max(ex[2] - ex[0], ex[3] - ex[1]) * 0.05 + 1;
+    const x0 = ex[0] - m, y1 = ex[3] + m, w = ex[2] - ex[0] + 2 * m, h = ex[3] - ex[1] + 2 * m;
+    const T = function (x, y) { return (x - x0).toFixed(3) + "," + (y1 - y).toFixed(3); };
+    const rgb = function (c) { return "rgb(" + c.map(function (v) { return Math.round(v * 255); }).join(",") + ")"; };
+    const flat = flatten(list, mono);
+    const sw = (w / 600).toFixed(3);
+    let out = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w.toFixed(3) + " " + h.toFixed(3) + '" width="' + w.toFixed(1) + 'mm" height="' + h.toFixed(1) + 'mm">\n<rect width="100%" height="100%" fill="#fff"/>\n';
+    flat.lines.forEach(function (l) {
+      out += '<poly' + (l.closed ? "gon" : "line") + ' points="' + l.pts.map(function (p) { return T(p[0], p[1]); }).join(" ") + '" fill="none" stroke="' + rgb(l.color) + '" stroke-width="' + (l.thin ? sw / 2 : sw) + '"/>\n';
+    });
+    flat.fills.forEach(function (f) {
+      out += '<polygon points="' + f.pts.map(function (p) { return T(p[0], p[1]); }).join(" ") + '" fill="' + rgb(f.color) + '"/>\n';
+    });
+    flat.texts.forEach(function (t) {
+      const p = T(t.x, t.y).split(",");
+      const esc = t.text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      out += '<text x="' + p[0] + '" y="' + p[1] + '" font-size="' + t.size.toFixed(3) + '" font-family="sans-serif" fill="' + rgb(t.color) + '"' + (t.angle ? ' transform="rotate(' + (-t.angle).toFixed(2) + " " + p[0] + " " + p[1] + ')"' : "") + ">" + esc + "</text>\n";
+    });
+    return out + "</svg>\n";
+  }
+
+  // ---------- DXF ----------
+  const ACI = [[1, [255, 0, 0]], [2, [255, 255, 0]], [3, [0, 255, 0]], [4, [0, 255, 255]], [5, [0, 0, 255]], [6, [255, 0, 255]], [7, [255, 255, 255]], [8, [128, 128, 128]], [9, [192, 192, 192]], [30, [255, 127, 0]], [40, [255, 191, 0]], [140, [0, 127, 255]], [200, [127, 0, 255]], [94, [0, 127, 0]], [221, [255, 127, 191]]];
+  function toAci(hex) {
+    const n = parseInt(String(hex).replace("#", ""), 16);
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    let best = 7, bd = Infinity;
+    ACI.forEach(function (a) {
+      const d = (a[1][0] - r) ** 2 + (a[1][1] - g) ** 2 + (a[1][2] - b) ** 2;
+      if (d < bd) { bd = d; best = a[0]; }
+    });
+    return best;
+  }
+  function fromAci(n) {
+    const a = ACI.find(function (x) { return x[0] === n; });
+    if (!a || n === 7) return null;
+    return "#" + a[1].map(function (v) { return v.toString(16).padStart(2, "0"); }).join("");
+  }
+
+  function dxfText(s) {
+    return s.replace(/[^\x00-\x7e]/g, function (ch) { return "\\U+" + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0"); });
+  }
+  function undxfText(s) {
+    return s.replace(/\\U\+([0-9A-Fa-f]{4})/g, function (m, h) { return String.fromCharCode(parseInt(h, 16)); });
+  }
+
+  function makeDxf() {
+    const L = [];
+    // R12 DXF는 한글을 \U+XXXX 형태로 적어야 오토캐드에서 깨지지 않음
+    function g(code, val) { L.push(String(code), typeof val === "number" ? String(Math.round(val * 1e6) / 1e6) : dxfText(String(val))); }
+    g(0, "SECTION"); g(2, "HEADER"); g(9, "$ACADVER"); g(1, "AC1009"); g(9, "$INSUNITS"); g(70, 4); g(0, "ENDSEC");
+    g(0, "SECTION"); g(2, "TABLES");
+    g(0, "TABLE"); g(2, "LAYER"); g(70, S.doc.layers.length);
+    S.doc.layers.forEach(function (l) {
+      g(0, "LAYER"); g(2, l.name); g(70, 0); g(62, l.hidden ? -toAci(l.color) : toAci(l.color)); g(6, "CONTINUOUS");
+    });
+    g(0, "ENDTAB"); g(0, "ENDSEC");
+    g(0, "SECTION"); g(2, "ENTITIES");
+    S.doc.entities.forEach(function (e) {
+      const z = e.z || 0;
+      function head(type) { g(0, type); g(8, e.layer); if (e.height) g(39, e.height); }
+      function poly(pts, closed) {
+        head("POLYLINE"); g(66, 1); g(10, 0); g(20, 0); g(30, z); g(70, closed ? 1 : 0);
+        pts.forEach(function (p) { g(0, "VERTEX"); g(8, e.layer); g(10, p[0]); g(20, p[1]); g(30, z); });
+        g(0, "SEQEND"); g(8, e.layer);
+      }
+      switch (e.type) {
+        case "line": head("LINE"); g(10, e.x1); g(20, e.y1); g(30, z); g(11, e.x2); g(21, e.y2); g(31, z); break;
+        case "circle": head("CIRCLE"); g(10, e.cx); g(20, e.cy); g(30, z); g(40, e.r); break;
+        case "arc": head("ARC"); g(10, e.cx); g(20, e.cy); g(30, z); g(40, e.r); g(50, ((e.a1 % 360) + 360) % 360); g(51, ((e.a2 % 360) + 360) % 360); break;
+        case "rect": poly(CAD.outline(e), true); break;
+        case "polyline": poly(e.pts, e.closed); break;
+        case "text": head("TEXT"); g(10, e.x); g(20, e.y); g(30, z); g(40, e.size); g(1, e.text); break;
+        case "dim": {
+          // 치수는 선과 글자로 풀어서 (모든 프로그램에서 똑같이 보이게)
+          const f = flatten([e], true);
+          f.lines.concat(f.fills.map(function (x) { return { pts: x.pts, closed: true }; })).forEach(function (l) {
+            for (let i = 0; i < l.pts.length - (l.closed ? 0 : 1); i++) {
+              const a = l.pts[i], b = l.pts[(i + 1) % l.pts.length];
+              g(0, "LINE"); g(8, e.layer); g(10, a[0]); g(20, a[1]); g(30, 0); g(11, b[0]); g(21, b[1]); g(31, 0);
+            }
+          });
+          f.texts.forEach(function (t) { g(0, "TEXT"); g(8, e.layer); g(10, t.x); g(20, t.y); g(30, 0); g(40, t.size); g(1, t.text); g(50, t.angle); });
+          break;
+        }
+      }
+    });
+    g(0, "ENDSEC"); g(0, "EOF");
+    return L.join("\r\n") + "\r\n";
+  }
+
+  function parseDxf(text) {
+    const lines = text.split(/\r?\n/);
+    const pairs = [];
+    for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([parseInt(lines[i], 10), undxfText(lines[i + 1].trim())]);
+    const layers = {};
+    const out = [];
+    let section = null, i = 0, skipped = 0;
+    function readEntity() {
+      const type = pairs[i][1];
+      const d = { type: type, codes: [] };
+      i++;
+      while (i < pairs.length && pairs[i][0] !== 0) { d.codes.push(pairs[i]); i++; }
+      return d;
+    }
+    function val(d, code, def) {
+      const p = d.codes.find(function (c) { return c[0] === code; });
+      return p ? p[1] : def;
+    }
+    function num(d, code, def) { const v = parseFloat(val(d, code, def)); return isFinite(v) ? v : def; }
+    while (i < pairs.length) {
+      const p = pairs[i];
+      if (p[0] === 0 && p[1] === "SECTION") { section = pairs[i + 1] && pairs[i + 1][1]; i += 2; continue; }
+      if (p[0] === 0 && p[1] === "ENDSEC") { section = null; i++; continue; }
+      if (p[0] === 0 && section === "TABLES" && p[1] === "LAYER") {
+        const d = readEntity();
+        const name = val(d, 2, "0");
+        layers[name] = fromAci(Math.abs(parseInt(val(d, 62, "7"), 10)));
+        continue;
+      }
+      if (p[0] === 0 && section === "ENTITIES") {
+        const d = readEntity();
+        const layer = val(d, 8, "0");
+        if (!(layer in layers)) layers[layer] = null;
+        const base = { layer: layer };
+        const h = num(d, 39, 0);
+        if (h) base.height = Math.abs(h);
+        const z = num(d, 30, 0);
+        if (z) base.z = z;
+        if (d.type === "LINE") out.push(Object.assign(base, { type: "line", x1: num(d, 10, 0), y1: num(d, 20, 0), x2: num(d, 11, 0), y2: num(d, 21, 0) }));
+        else if (d.type === "CIRCLE") out.push(Object.assign(base, { type: "circle", cx: num(d, 10, 0), cy: num(d, 20, 0), r: num(d, 40, 1) }));
+        else if (d.type === "ARC") out.push(Object.assign(base, { type: "arc", cx: num(d, 10, 0), cy: num(d, 20, 0), r: num(d, 40, 1), a1: num(d, 50, 0), a2: num(d, 51, 360) }));
+        else if (d.type === "LWPOLYLINE") {
+          const pts = [];
+          let cur = null;
+          d.codes.forEach(function (c) {
+            if (c[0] === 10) { cur = [parseFloat(c[1]), 0]; pts.push(cur); }
+            if (c[0] === 20 && cur) cur[1] = parseFloat(c[1]);
+          });
+          if (pts.length >= 2) out.push(Object.assign(base, { type: "polyline", pts: pts, closed: (parseInt(val(d, 70, "0"), 10) & 1) === 1 }));
+        } else if (d.type === "POLYLINE") {
+          const closed = (parseInt(val(d, 70, "0"), 10) & 1) === 1;
+          const pts = [];
+          while (i < pairs.length && pairs[i][1] === "VERTEX") {
+            const v = readEntity();
+            pts.push([num(v, 10, 0), num(v, 20, 0)]);
+          }
+          if (i < pairs.length && pairs[i][1] === "SEQEND") readEntity();
+          if (pts.length >= 2) out.push(Object.assign(base, { type: "polyline", pts: pts, closed: closed }));
+        } else if (d.type === "TEXT" || d.type === "MTEXT") {
+          const t = String(val(d, 1, "")).replace(/\\P/g, " ").replace(/\{|\}/g, "").replace(/\\[A-Za-z][^;]*;/g, "");
+          out.push(Object.assign(base, { type: "text", x: num(d, 10, 0), y: num(d, 20, 0), size: num(d, 40, 2.5), text: t }));
+        } else skipped++;
+        continue;
+      }
+      i++;
+    }
+    return { entities: out, layers: layers, skipped: skipped };
+  }
+
+  function importDxf(text) {
+    const r = parseDxf(text);
+    if (!r.entities.length) throw new Error("DXF에서 읽을 수 있는 도형이 없어요");
+    CAD.checkpoint();
+    Object.keys(r.layers).forEach(function (name) { CAD.addLayer(name, r.layers[name] || undefined); });
+    let n = 0;
+    r.entities.forEach(function (e) {
+      try { CAD.add(e, true); n++; } catch (err) {}
+    });
+    return { count: n, skipped: r.skipped };
+  }
+
+  // ---------- AI에게 보여 줄 그림 ----------
+  function snapshotPng(width, height) {
+    width = width || 900; height = height || 640;
+    const cv = document.createElement("canvas");
+    cv.width = width; cv.height = height;
+    const cx = cv.getContext("2d");
+    const list = visible();
+    const ex = CAD.extents(list) || [0, 0, 100, 100];
+    const w = Math.max(ex[2] - ex[0], 1), h = Math.max(ex[3] - ex[1], 1);
+    const v = { cx: (ex[0] + ex[2]) / 2, cy: (ex[1] + ex[3]) / 2, scale: Math.min((width * 0.85) / w, (height * 0.85) / h) };
+    CAD.renderTo(cx, width, height, v, { grid: true, selection: S.selection, lineWidth: 2 });
+    cx.fillStyle = "#fff";
+    cx.font = "13px sans-serif";
+    cx.fillText("(" + CAD.fmt(ex[0]) + ", " + CAD.fmt(ex[1]) + ")", 6, height - 8);
+    cx.textAlign = "right";
+    cx.fillText("(" + CAD.fmt(ex[2]) + ", " + CAD.fmt(ex[3]) + ")", width - 6, 18);
+    return cv.toDataURL("image/png");
+  }
+
+  Object.assign(CAD, {
+    download: download,
+    safeName: safeName,
+    makePdf: makePdf,
+    makeSvg: makeSvg,
+    makeDxf: makeDxf,
+    parseDxf: parseDxf,
+    importDxf: importDxf,
+    snapshotPng: snapshotPng,
+    PAPERS: PAPERS,
+    exportPdf: function (o) {
+      const r = makePdf(o);
+      download(safeName() + ".pdf", new Blob([r.bytes], { type: "application/pdf" }));
+      return r;
+    },
+    exportSvg: function (mono) { download(safeName() + ".svg", makeSvg(mono), "image/svg+xml"); },
+    exportDxf: function () { download(safeName() + ".dxf", makeDxf(), "application/dxf"); },
+    exportJson: function () { download(safeName() + ".cad.json", JSON.stringify(S.doc, null, 1), "application/json"); },
+  });
+})();

@@ -1,0 +1,415 @@
+// =============================================
+// 화면 연결: 탭 전환 · 버튼 · 속성 창 · 층 · 파일 메뉴 · 예제 · 키보드
+// =============================================
+(function () {
+  const S = CAD.state;
+  const $ = function (id) { return document.getElementById(id); };
+  let currentView = "2d";
+
+  // ---------- 탭 ----------
+  function showView(name) {
+    if (["2d", "3d", "sim"].indexOf(name) < 0) return;
+    currentView = name;
+    ["2d", "3d", "sim"].forEach(function (v) { $("view-" + v).hidden = v !== name; });
+    document.querySelectorAll("[data-view]").forEach(function (b) { b.classList.toggle("active", b.dataset.view === name); });
+    if (name === "2d") CAD.resize2d();
+    if (name === "3d") CAD.show3d();
+    if (name === "sim") { CAD.simResize(); updateSimForm(); }
+  }
+  CAD.showView = showView;
+
+  // ---------- 속성 창 (선택한 도형) ----------
+  const TYPE_NAME = { line: "선", rect: "사각형", circle: "원", arc: "호", polyline: "폴리선", text: "글자", dim: "치수" };
+  const PROPS = [
+    ["height", "높이", "3D"], ["z", "바닥", "3D"], ["v", "전압 V", "전기"], ["i", "전류 A", "자기"], ["t", "온도 °C", "열"],
+  ];
+  let propsOpen = false;
+
+  function renderProps() {
+    const box = $("props");
+    const sel = CAD.selected();
+    if (!sel.length) { box.hidden = true; return; }
+    box.hidden = false;
+    let head = "선택 " + sel.length + "개";
+    if (sel.length === 1) {
+      const e = sel[0];
+      head += " · " + TYPE_NAME[e.type];
+      const m = CAD.measure(e);
+      if (e.type === "circle") head += " 지름 " + CAD.fmt(e.r * 2);
+      if (e.type === "rect") head += " " + CAD.fmt(e.w) + "×" + CAD.fmt(e.h);
+      if (m.length) head += " 길이 " + CAD.fmt(m.length);
+      if (m.area) head += " 넓이 " + CAD.fmt(m.area) + "mm²";
+    }
+    let html = '<button type="button" class="props-head" id="props-toggle">' + head + ' <span>' + (propsOpen ? "▾" : "▸ 속성") + "</span></button>";
+    if (propsOpen) {
+      const common = function (k) {
+        const vals = sel.map(function (e) { return e[k]; });
+        return vals.every(function (v) { return v === vals[0]; }) && vals[0] !== undefined ? vals[0] : "";
+      };
+      html += '<div class="props-grid"><label>층<select data-prop="layer">' + S.doc.layers.map(function (l) {
+        return '<option' + (common("layer") === l.name ? " selected" : "") + ">" + esc(l.name) + "</option>";
+      }).join("") + "</select></label>";
+      PROPS.forEach(function (p) {
+        html += "<label>" + p[1] + '<input type="number" step="any" inputmode="decimal" data-prop="' + p[0] + '" value="' + common(p[0]) + '" placeholder="-"></label>';
+      });
+      html += '<label class="chk"><input type="checkbox" data-prop="wall"' + (sel.every(function (e) { return e.wall !== false; }) ? " checked" : "") + "> 장애물(유체)</label>";
+      if (sel.length === 1) html += geomFields(sel[0]);
+      html += "</div>";
+    }
+    box.innerHTML = html;
+  }
+
+  function geomFields(e) {
+    const F = { line: ["x1", "y1", "x2", "y2"], rect: ["x", "y", "w", "h"], circle: ["cx", "cy", "r"], arc: ["cx", "cy", "r", "a1", "a2"], text: ["x", "y", "size"], dim: ["x1", "y1", "x2", "y2", "off"] }[e.type];
+    let html = "";
+    (F || []).forEach(function (k) {
+      html += "<label>" + k + '<input type="number" step="any" inputmode="decimal" data-geom="' + k + '" value="' + CAD.fmt(e[k]) + '"></label>';
+    });
+    if (e.type === "text") html += '<label class="wide">내용<input data-geom="text" value="' + esc(e.text) + '"></label>';
+    return html;
+  }
+
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;"); }
+
+  function onPropChange(ev) {
+    const t = ev.target;
+    const sel = CAD.selected();
+    if (!sel.length) return;
+    CAD.checkpoint();
+    if (t.dataset.prop) {
+      const k = t.dataset.prop;
+      sel.forEach(function (e) {
+        if (k === "layer") e.layer = t.value;
+        else if (k === "wall") { if (t.checked) delete e.wall; else e.wall = false; }
+        else if (t.value === "") delete e[k];
+        else if (isFinite(Number(t.value))) e[k] = Number(t.value);
+      });
+    } else if (t.dataset.geom && sel.length === 1) {
+      const e = sel[0], k = t.dataset.geom;
+      try {
+        const n = CAD.normalize(Object.assign({}, e, { [k]: k === "text" ? t.value : Number(t.value) }));
+        Object.assign(e, n, { id: e.id });
+      } catch (err) { CAD.message(err.message); }
+    }
+    CAD.changed();
+  }
+
+  // ---------- 층 ----------
+  function renderLayers() {
+    const box = $("layers");
+    box.innerHTML = S.doc.layers.map(function (l, i) {
+      const n = S.doc.entities.filter(function (e) { return e.layer === l.name; }).length;
+      return '<div class="layer-row' + (S.doc.current === l.name ? " cur" : "") + '" data-i="' + i + '">' +
+        '<input type="color" value="' + l.color + '" data-lcolor>' +
+        '<button type="button" class="lname" data-lcur>' + esc(l.name) + " <small>(" + n + ")</small>" + (S.doc.current === l.name ? " ✓" : "") + "</button>" +
+        '<button type="button" data-lhide>' + (l.hidden ? "숨김" : "보임") + "</button>" +
+        (S.doc.layers.length > 1 ? '<button type="button" data-ldel>삭제</button>' : "") + "</div>";
+    }).join("");
+  }
+
+  $("layers") && $("layers").addEventListener("click", function (ev) {
+    const row = ev.target.closest(".layer-row");
+    if (!row) return;
+    const l = S.doc.layers[Number(row.dataset.i)];
+    if (ev.target.closest("[data-lcur]")) S.doc.current = l.name;
+    else if (ev.target.closest("[data-lhide]")) l.hidden = !l.hidden;
+    else if (ev.target.closest("[data-ldel]")) {
+      const n = S.doc.entities.filter(function (e) { return e.layer === l.name; }).length;
+      if (n && !window.confirm("'" + l.name + "' 층의 도형 " + n + "개도 같이 지울까요?")) return;
+      CAD.checkpoint();
+      S.doc.entities = S.doc.entities.filter(function (e) { return e.layer !== l.name; });
+      S.doc.layers.splice(Number(row.dataset.i), 1);
+      if (S.doc.current === l.name) S.doc.current = S.doc.layers[0].name;
+    } else return;
+    CAD.changed();
+  });
+  $("layers").addEventListener("change", function (ev) {
+    if (!ev.target.matches("[data-lcolor]")) return;
+    S.doc.layers[Number(ev.target.closest(".layer-row").dataset.i)].color = ev.target.value;
+    CAD.changed();
+  });
+
+  // ---------- 예제 ----------
+  const EXAMPLES = {
+    plate: function () {
+      const L = [["외곽", "#2a78d6"], ["구멍", "#eb6834"], ["치수", "#1baf7a"], ["글자", "#eda100"]];
+      return { name: "구멍 뚫린 판", layers: L, entities: [
+        { type: "rect", x: 0, y: 0, w: 200, h: 120, height: 10, layer: "외곽" },
+        { type: "circle", cx: 15, cy: 15, r: 5, layer: "구멍" }, { type: "circle", cx: 185, cy: 15, r: 5, layer: "구멍" },
+        { type: "circle", cx: 185, cy: 105, r: 5, layer: "구멍" }, { type: "circle", cx: 15, cy: 105, r: 5, layer: "구멍" },
+        { type: "circle", cx: 100, cy: 60, r: 25, layer: "구멍" },
+        { type: "dim", x1: 0, y1: 0, x2: 200, y2: 0, off: -15, layer: "치수" },
+        { type: "dim", x1: 0, y1: 120, x2: 0, y2: 0, off: -15, layer: "치수" },
+        { type: "dim", x1: 0, y1: 105, x2: 15, y2: 105, off: 25, layer: "치수" },
+        { type: "text", x: 30, y: 128, text: "판 두께 10 · 구멍 Ø10 ×4, Ø50", size: 6, layer: "글자" },
+      ] };
+    },
+    cap: function () {
+      return { name: "평행판 커패시터", layers: [["전극", "#e34948"], ["접지", "#2a78d6"]], entities: [
+        { type: "rect", x: 0, y: 30, w: 100, h: 5, v: 100, layer: "전극" },
+        { type: "rect", x: 0, y: 0, w: 100, h: 5, v: -100, layer: "접지" },
+        { type: "text", x: 0, y: 40, text: "+100V", size: 6, layer: "전극" },
+        { type: "text", x: 0, y: -10, text: "-100V", size: 6, layer: "접지" },
+      ], sim: { kind: "electro" } };
+    },
+    wire: function () {
+      return { name: "평행 전선", layers: [["전선", "#eb6834"]], entities: [
+        { type: "circle", cx: -30, cy: 0, r: 5, i: 100, layer: "전선" },
+        { type: "circle", cx: 30, cy: 0, r: 5, i: -100, layer: "전선" },
+        { type: "text", x: -42, y: 10, text: "+100A", size: 5, layer: "전선" },
+        { type: "text", x: 20, y: 10, text: "-100A", size: 5, layer: "전선" },
+      ], sim: { kind: "magnet" } };
+    },
+    cyl: function () {
+      return { name: "원기둥 주위 흐름", layers: [["물체", "#888888"]], entities: [
+        { type: "circle", cx: 0, cy: 0, r: 20, height: 100, layer: "물체" },
+      ], sim: { kind: "cfd" } };
+    },
+    heat: function () {
+      return { name: "열원과 냉각관", layers: [["열원", "#e34948"], ["냉각", "#2a78d6"]], entities: [
+        { type: "rect", x: -10, y: -10, w: 20, h: 20, t: 90, layer: "열원" },
+        { type: "circle", cx: 45, cy: 20, r: 8, t: 5, layer: "냉각" },
+        { type: "line", x1: -50, y1: -40, x2: 50, y2: -40, t: 40, layer: "열원" },
+      ], sim: { kind: "heat" } };
+    },
+    room: function () {
+      return { name: "방 평면도", layers: [["벽", "#888888"], ["가구", "#eb6834"], ["치수", "#1baf7a"], ["글자", "#eda100"]], entities: [
+        { type: "rect", x: -150, y: -150, w: 4300, h: 3300, height: 2400, layer: "벽" },
+        { type: "rect", x: 0, y: 0, w: 4000, h: 3000, layer: "벽" },
+        { type: "rect", x: 1500, y: 1100, w: 1200, h: 800, height: 750, layer: "가구" },
+        { type: "rect", x: 100, y: 2000, w: 2000, h: 900, height: 450, layer: "가구" },
+        { type: "dim", x1: -150, y1: -150, x2: 4150, y2: -150, off: -400, layer: "치수" },
+        { type: "dim", x1: -150, y1: 3150, x2: -150, y2: -150, off: -400, layer: "치수" },
+        { type: "text", x: 1700, y: 600, text: "거실", size: 250, layer: "글자" },
+      ] };
+    },
+  };
+
+  function loadExample(key) {
+    const ex = EXAMPLES[key]();
+    const doc = CAD.newDoc();
+    doc.name = ex.name;
+    ex.layers.forEach(function (l) { doc.layers.push({ name: l[0], color: l[1] }); });
+    doc.current = ex.layers[0][0];
+    doc.entities = ex.entities.map(function (e, i) {
+      const n = CAD.normalize(Object.assign({}, e, { layer: undefined }));
+      n.layer = e.layer;
+      n.id = i + 1;
+      return n;
+    });
+    doc.nextId = doc.entities.length + 1;
+    CAD.replaceDoc(doc);
+    closeSheets();
+    CAD.zoomExtents();
+    if (ex.sim) {
+      setSimForm(ex.sim);
+      CAD.message("예제를 불러왔어요. '해석' 탭에서 ▶ 시작을 눌러 보세요");
+    } else if (ex.entities.some(function (e) { return e.height; })) CAD.message("예제를 불러왔어요. '3D' 탭에서 입체로 볼 수 있어요");
+  }
+
+  // ---------- 시뮬레이션 폼 ----------
+  const SIM_HELP = {
+    electro: "도형을 선택하고 속성에서 <b>전압</b>을 넣으세요(예: +100, 0). 바깥 경계는 0V. 색은 전위, 검은 선은 등전위선, 화살표는 전기장 방향.",
+    magnet: "도선 단면(원·사각형)에 <b>전류</b>[A]를 넣으세요. +는 화면 밖으로 나오는 방향. 색은 자속밀도 |B|, 선은 자기력선.",
+    heat: "도형에 <b>온도</b>를 넣으면 그 온도로 고정돼요. 바깥은 주변 온도. 색은 온도, 화살표는 열이 흐르는 방향(정상 상태).",
+    cfd: "왼쪽에서 바람이 불어요. 보이는 도형이 모두 장애물(속성의 '유체 장애물' 해제 가능). 레이놀즈수가 크면(≈100 이상) 뒤쪽에 소용돌이가 생겨요.",
+  };
+  function updateSimForm() {
+    const f = $("sim-form");
+    const k = f.kind.value;
+    f.querySelectorAll(".only-cfd").forEach(function (el) { el.hidden = k !== "cfd"; });
+    f.querySelectorAll(".only-heat").forEach(function (el) { el.hidden = k !== "heat"; });
+    $("sim-help").innerHTML = SIM_HELP[k];
+  }
+  function setSimForm(p) {
+    const f = $("sim-form");
+    if (p.kind) f.kind.value = p.kind;
+    if (p.resolution) {
+      const opts = Array.from(f.res.options).map(function (o) { return Number(o.value); });
+      if (opts.indexOf(Number(p.resolution)) < 0) { const o = document.createElement("option"); o.value = p.resolution; o.textContent = p.resolution + "칸"; f.res.appendChild(o); }
+      f.res.value = String(p.resolution);
+    }
+    if (p.reynolds) f.re.value = p.reynolds;
+    if (p.show) f.show.value = p.show;
+    if (p.ambient !== undefined) f.ambient.value = p.ambient;
+    updateSimForm();
+  }
+  CAD.setSimForm = setSimForm;
+
+  // ---------- 시트(메뉴·AI) ----------
+  function closeSheets() {
+    $("menu").hidden = true;
+  }
+
+  function openMenu() {
+    $("doc-name").value = S.doc.name || "";
+    renderLayers();
+    $("menu").hidden = false;
+  }
+
+  function toggleAi(force) {
+    const p = $("ai-panel");
+    p.hidden = force === undefined ? !p.hidden : !force;
+    document.body.classList.toggle("ai-open", !p.hidden);
+    $("btn-ai").classList.toggle("active", !p.hidden);
+    setTimeout(function () { CAD.resize2d(); CAD.show3d && currentView === "3d" && CAD.show3d(); CAD.simResize(); }, 30);
+    if (!p.hidden && window.innerWidth > 700) $("ai-input").focus();
+  }
+
+  // ---------- 파일 ----------
+  function openFile(file) {
+    const reader = new FileReader();
+    reader.onload = function () {
+      try {
+        const text = String(reader.result);
+        if (/\.dxf$/i.test(file.name) || /^\s*0\s*\r?\n\s*SECTION/.test(text)) {
+          const r = CAD.importDxf(text);
+          CAD.zoomExtents();
+          CAD.message("DXF에서 도형 " + r.count + "개를 불러왔어요" + (r.skipped ? " (못 읽은 것 " + r.skipped + "개)" : ""));
+        } else {
+          const d = JSON.parse(text);
+          if (!d || !Array.isArray(d.entities)) throw new Error("도면 파일이 아니에요");
+          CAD.replaceDoc(d);
+          CAD.zoomExtents();
+          CAD.message("'" + S.doc.name + "'을(를) 열었어요");
+        }
+        closeSheets();
+      } catch (err) {
+        CAD.message("열 수 없어요: " + err.message);
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function fileAction(a) {
+    if (a === "new") {
+      if (S.doc.entities.length && !window.confirm("지금 도면을 지우고 새로 시작할까요? (되돌리기로 복구 가능)")) return;
+      CAD.replaceDoc(CAD.newDoc());
+      CAD.zoomExtents();
+      closeSheets();
+    } else if (a === "open") $("file-open").click();
+    else if (a === "json") CAD.exportJson();
+    else if (a === "dxf") CAD.exportDxf();
+    else if (a === "svg") CAD.exportSvg($("pdf-mono").checked);
+    else if (a === "stl") CAD.exportStl();
+    else if (a === "pdf") {
+      if (!S.doc.entities.length) { CAD.message("도면이 비었어요"); return; }
+      const r = CAD.exportPdf({ paper: $("pdf-paper").value, orientation: $("pdf-orient").value, mono: $("pdf-mono").checked, scale: Number($("pdf-scale").value) });
+      CAD.message("PDF를 만들었어요 · 축척 " + r.label);
+    }
+  }
+
+  // ---------- 연결 ----------
+  function bind() {
+    document.querySelectorAll("[data-view]").forEach(function (b) { b.addEventListener("click", function () { showView(b.dataset.view); }); });
+    document.querySelectorAll("[data-tool]").forEach(function (b) { b.addEventListener("click", function () { CAD.setTool(b.dataset.tool); }); });
+    document.querySelectorAll("[data-act]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        const a = b.dataset.act;
+        if (a === "erase") CAD.eraseSelection();
+        if (a === "undo") CAD.undo();
+        if (a === "redo") CAD.redo();
+        if (a === "fit") CAD.zoomExtents();
+        if (a === "stl") CAD.exportStl();
+        if (a === "selall") { S.doc.entities.forEach(function (e) { if (CAD.layerVisible(e)) S.selection.add(e.id); }); CAD.changed(); }
+      });
+    });
+    document.querySelectorAll("[data-opt]").forEach(function (b) {
+      b.classList.toggle("on", Boolean(CAD.opts[b.dataset.opt]));
+      b.addEventListener("click", function () {
+        CAD.opts[b.dataset.opt] = !CAD.opts[b.dataset.opt];
+        b.classList.toggle("on", CAD.opts[b.dataset.opt]);
+        CAD.draw();
+      });
+    });
+    document.querySelectorAll("[data-v3]").forEach(function (b) {
+      b.addEventListener("click", function () { if (b.dataset.v3 === "fit") CAD.fit3d(); else CAD.setView3d(b.dataset.v3); });
+    });
+    $("cmd-form").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      const v = $("cmd-input").value;
+      $("cmd-input").value = "";
+      CAD.runInput(v);
+    });
+    $("btn-ok").addEventListener("click", function () {
+      const v = $("cmd-input").value;
+      $("cmd-input").value = "";
+      if (v.trim()) CAD.runInput(v); else CAD.confirm();
+    });
+    $("btn-esc").addEventListener("click", function () { $("cmd-input").value = ""; CAD.cancel(); });
+    $("props").addEventListener("click", function (ev) { if (ev.target.closest("#props-toggle")) { propsOpen = !propsOpen; renderProps(); } });
+    $("props").addEventListener("change", onPropChange);
+
+    $("btn-menu").addEventListener("click", openMenu);
+    document.querySelectorAll("[data-close]").forEach(function (b) { b.addEventListener("click", function () { $(b.dataset.close).hidden = true; }); });
+    $("btn-ai").addEventListener("click", function () { toggleAi(); });
+    $("ai-close").addEventListener("click", function () { toggleAi(false); });
+    $("doc-name").addEventListener("change", function () { S.doc.name = $("doc-name").value.trim() || "도면"; CAD.changed(); });
+    document.querySelectorAll("[data-file]").forEach(function (b) { b.addEventListener("click", function () { fileAction(b.dataset.file); }); });
+    $("file-open").addEventListener("change", function (ev) { if (ev.target.files[0]) openFile(ev.target.files[0]); ev.target.value = ""; });
+    $("layer-form").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      try {
+        const l = CAD.addLayer($("layer-name").value, $("layer-color").value);
+        S.doc.current = l.name;
+        $("layer-name").value = "";
+        CAD.changed();
+      } catch (err) { CAD.message(err.message); }
+    });
+    document.querySelectorAll("[data-example]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        if (S.doc.entities.length && !window.confirm("지금 도면 대신 예제를 열까요? (되돌리기로 복구 가능)")) return;
+        loadExample(b.dataset.example);
+      });
+    });
+
+    $("sim-form").addEventListener("change", function (ev) { if (ev.target.name === "kind") updateSimForm(); });
+    $("sim-form").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      const f = $("sim-form");
+      try {
+        CAD.simStart({ kind: f.kind.value, res: f.res.value, re: f.re.value, show: f.show.value, ambient: f.ambient.value });
+      } catch (err) {
+        $("sim-stats").textContent = err.message;
+      }
+    });
+    $("sim-stop").addEventListener("click", CAD.simStop);
+
+    document.addEventListener("cad-changed", function () {
+      renderProps();
+      if (!$("menu").hidden) renderLayers();
+    });
+
+    // 키보드 (컴퓨터)
+    document.addEventListener("keydown", function (ev) {
+      const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+      if ((ev.ctrlKey || ev.metaKey) && !typing) {
+        if (ev.key === "z") { ev.preventDefault(); if (ev.shiftKey) CAD.redo(); else CAD.undo(); }
+        if (ev.key === "y") { ev.preventDefault(); CAD.redo(); }
+        return;
+      }
+      if (typing) {
+        if (ev.key === "Escape" && document.activeElement.id === "cmd-input") { document.activeElement.value = ""; document.activeElement.blur(); CAD.cancel(); }
+        return;
+      }
+      if (currentView !== "2d") return;
+      if (ev.key === "Escape") CAD.cancel();
+      else if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); CAD.confirm(); }
+      else if (ev.key === "Delete" || ev.key === "Backspace") CAD.eraseSelection();
+      else if (ev.key.length === 1 && !ev.altKey) { $("cmd-input").focus(); }
+    });
+  }
+
+  function start() {
+    CAD.init2d();
+    try { CAD.init3d(); } catch (e) { console.warn("3D를 켤 수 없음", e); }
+    CAD.initSim();
+    CAD.initAi();
+    bind();
+    updateSimForm();
+    renderProps();
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();

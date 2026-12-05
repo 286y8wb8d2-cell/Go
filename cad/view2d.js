@@ -1,0 +1,876 @@
+// =============================================
+// 2D 도면 화면: 그리기 · 확대/이동 · 점 잡기(스냅) · 그리기 도구 · 명령줄
+// - 손가락 하나: 점 찍기(그리기 도구) / 화면 이동(선택 도구)
+// - 손가락 둘: 확대·축소·이동,  마우스: 휠=확대, 오른쪽/가운데 끌기=이동
+// - 명령줄: L(선) PL(폴리선) REC(사각형) C(원) A(호) T(글자) DIM(치수) M(이동) CO(복사)
+//           RO(회전) SC(크기) MI(대칭) O(간격 띄우기) DI(거리 재기) E(지우기) Z(전체 보기)
+//   좌표: 100,50(절대)  @100,0(상대)  @100<30(거리<각도)  숫자만(마지막 점에서 커서 방향으로 그 거리)
+// =============================================
+(function () {
+  const S = CAD.state;
+  const view = { cx: 0, cy: 0, scale: 2 }; // scale = 화면 픽셀 / mm
+  const opts = { grid: true, gridSnap: false, osnap: true, ortho: false, textSize: 10 };
+  CAD.view = view;
+  CAD.opts = opts;
+
+  let canvas, ctx, W = 0, H = 0, dpr = 1;
+  let cursor = null; // 화면상의 마지막 커서 (world 좌표 + 스냅 정보)
+  let tool = null; // 지금 쓰는 도구 상태
+
+  // ---------- 좌표 바꾸기 ----------
+  function toScreen(x, y) {
+    return [W / 2 + (x - view.cx) * view.scale, H / 2 - (y - view.cy) * view.scale];
+  }
+  function toWorld(sx, sy) {
+    return [view.cx + (sx - W / 2) / view.scale, view.cy - (sy - H / 2) / view.scale];
+  }
+
+  function zoomExtents() {
+    const ex = CAD.extents(S.doc.entities.filter(CAD.layerVisible));
+    if (!ex || !W) {
+      view.cx = 100; view.cy = 70; view.scale = Math.max(0.5, Math.min(W, H) / 260 || 2);
+    } else {
+      const w = Math.max(ex[2] - ex[0], 1), h = Math.max(ex[3] - ex[1], 1);
+      view.cx = (ex[0] + ex[2]) / 2;
+      view.cy = (ex[1] + ex[3]) / 2;
+      view.scale = Math.min((W * 0.85) / w, (H * 0.8) / h);
+    }
+    draw();
+  }
+
+  function zoomAt(sx, sy, k) {
+    const before = toWorld(sx, sy);
+    view.scale = Math.max(1e-4, Math.min(1e5, view.scale * k));
+    const after = toWorld(sx, sy);
+    view.cx += before[0] - after[0];
+    view.cy += before[1] - after[1];
+    draw();
+  }
+
+  // ---------- 그리기 (다른 곳에서도 씀: AI에게 보낼 그림, 출력) ----------
+  function gridStep(scale) {
+    const target = 18 / scale; // 칸이 화면에서 18px 이상
+    const p = Math.pow(10, Math.floor(Math.log10(target)));
+    for (const m of [1, 2, 5, 10]) if (p * m >= target) return p * m;
+    return p * 10;
+  }
+
+  function renderTo(c, w, h, v, o) {
+    o = o || {};
+    const tS = function (x, y) { return [w / 2 + (x - v.cx) * v.scale, h / 2 - (y - v.cy) * v.scale]; };
+    c.save();
+    c.fillStyle = o.bg || "#1c1d22";
+    c.fillRect(0, 0, w, h);
+    if (o.grid) {
+      const step = gridStep(v.scale);
+      const x0 = v.cx - w / 2 / v.scale, x1 = v.cx + w / 2 / v.scale;
+      const y0 = v.cy - h / 2 / v.scale, y1 = v.cy + h / 2 / v.scale;
+      c.lineWidth = 1;
+      for (let pass = 0; pass < 2; pass++) {
+        const st = pass === 0 ? step : step * 5;
+        c.strokeStyle = pass === 0 ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.11)";
+        c.beginPath();
+        for (let x = Math.ceil(x0 / st) * st; x <= x1; x += st) {
+          const s = tS(x, 0)[0];
+          c.moveTo(Math.round(s) + 0.5, 0); c.lineTo(Math.round(s) + 0.5, h);
+        }
+        for (let y = Math.ceil(y0 / st) * st; y <= y1; y += st) {
+          const s = tS(0, y)[1];
+          c.moveTo(0, Math.round(s) + 0.5); c.lineTo(w, Math.round(s) + 0.5);
+        }
+        c.stroke();
+      }
+      // 원점 축
+      const o0 = tS(0, 0);
+      c.strokeStyle = "rgba(227,73,72,0.6)";
+      c.beginPath(); c.moveTo(o0[0], o0[1]); c.lineTo(o0[0] + 40, o0[1]); c.stroke();
+      c.strokeStyle = "rgba(27,175,122,0.7)";
+      c.beginPath(); c.moveTo(o0[0], o0[1]); c.lineTo(o0[0], o0[1] - 40); c.stroke();
+    }
+    const sel = o.selection || new Set();
+    (o.entities || S.doc.entities).forEach(function (e) {
+      if (!CAD.layerVisible(e)) return;
+      const color = o.mono ? "#000" : CAD.layerColor(e);
+      drawEntity(c, e, tS, v.scale, color, sel.has(e.id), o);
+    });
+    c.restore();
+  }
+
+  function drawEntity(c, e, tS, scale, color, selected, o) {
+    c.strokeStyle = selected ? "#ffd84d" : color;
+    c.fillStyle = selected ? "#ffd84d" : color;
+    c.lineWidth = selected ? 2.2 : (o && o.lineWidth) || 1.4;
+    c.setLineDash(selected ? [6, 4] : []);
+    c.beginPath();
+    switch (e.type) {
+      case "line": {
+        const a = tS(e.x1, e.y1), b = tS(e.x2, e.y2);
+        c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]);
+        c.stroke();
+        break;
+      }
+      case "rect":
+      case "polyline": {
+        const pts = CAD.outline(e);
+        pts.forEach(function (p, i) {
+          const s = tS(p[0], p[1]);
+          if (i) c.lineTo(s[0], s[1]); else c.moveTo(s[0], s[1]);
+        });
+        if (CAD.isClosed(e)) c.closePath();
+        if (CAD.isClosed(e) && !selected && (e.height || e.v !== undefined || e.t !== undefined || e.i !== undefined)) {
+          c.globalAlpha = 0.12; c.fill(); c.globalAlpha = 1;
+        }
+        c.stroke();
+        break;
+      }
+      case "circle": {
+        const s = tS(e.cx, e.cy);
+        c.arc(s[0], s[1], e.r * scale, 0, Math.PI * 2);
+        if (!selected && (e.height || e.v !== undefined || e.t !== undefined || e.i !== undefined)) { c.globalAlpha = 0.12; c.fill(); c.globalAlpha = 1; }
+        c.stroke();
+        break;
+      }
+      case "arc": {
+        const s = tS(e.cx, e.cy);
+        // 화면은 y가 아래로 → 각도 부호 반대, 시계 반대 방향 그리기
+        c.arc(s[0], s[1], e.r * scale, (-e.a1 * Math.PI) / 180, (-e.a2 * Math.PI) / 180, true);
+        c.stroke();
+        break;
+      }
+      case "text": {
+        const s = tS(e.x, e.y);
+        const px = e.size * scale;
+        if (px < 2) { c.fillRect(s[0], s[1] - px, e.text.length * px * 0.6, Math.max(px, 1)); break; }
+        c.font = px + "px -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
+        c.textBaseline = "alphabetic";
+        c.fillText(e.text, s[0], s[1]);
+        break;
+      }
+      case "dim":
+        drawDim(c, e, tS, scale);
+        break;
+    }
+    c.setLineDash([]);
+  }
+
+  function drawDim(c, e, tS, scale) {
+    const g = CAD.dimGeometry(e);
+    const p1 = tS(e.x1, e.y1), p2 = tS(e.x2, e.y2), a = tS(g.a[0], g.a[1]), b = tS(g.b[0], g.b[1]);
+    const ext = Math.sign(e.off || 1) * 2 / scale;
+    const ea = tS(g.a[0] + g.nx * ext, g.a[1] + g.ny * ext), eb = tS(g.b[0] + g.nx * ext, g.b[1] + g.ny * ext);
+    c.lineWidth = 1;
+    c.moveTo(p1[0], p1[1]); c.lineTo(ea[0], ea[1]);
+    c.moveTo(p2[0], p2[1]); c.lineTo(eb[0], eb[1]);
+    c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]);
+    c.stroke();
+    // 화살표
+    const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    [[a, ang], [b, ang + Math.PI]].forEach(function (q) {
+      const p = q[0], t = q[1], L = 8;
+      c.beginPath();
+      c.moveTo(p[0], p[1]);
+      c.lineTo(p[0] + L * Math.cos(t + 0.3), p[1] + L * Math.sin(t + 0.3));
+      c.lineTo(p[0] + L * Math.cos(t - 0.3), p[1] + L * Math.sin(t - 0.3));
+      c.closePath();
+      c.fill();
+    });
+    const m = tS(g.mid[0], g.mid[1]);
+    c.save();
+    c.translate(m[0], m[1]);
+    c.rotate((-g.angle * Math.PI) / 180);
+    c.font = "12px -apple-system, sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "bottom";
+    c.fillText(CAD.fmt(g.len), 0, -3);
+    c.restore();
+  }
+
+  // ---------- 화면 그리기 ----------
+  let rafPending = false;
+  function draw() {
+    if (rafPending || !canvas) return;
+    rafPending = true;
+    requestAnimationFrame(function () {
+      rafPending = false;
+      drawNow();
+    });
+  }
+
+  function drawNow() {
+    if (!canvas) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    renderTo(ctx, W, H, view, { grid: opts.grid, selection: S.selection });
+    // 미리보기 (그리는 중인 도형)
+    if (tool && cursor && tool.preview) {
+      const list = [].concat(tool.preview(cursor) || []);
+      list.forEach(function (e) {
+        try {
+          const n = e.type === "rubber" ? e : CAD.normalize(Object.assign({ layer: S.doc.current }, e));
+          if (e.type === "rubber") {
+            const a = toScreen(e.x1, e.y1), b = toScreen(e.x2, e.y2);
+            ctx.strokeStyle = "rgba(255,255,255,0.45)"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
+          } else drawEntity(ctx, n, toScreen, view.scale, "#7fc4ff", false, {});
+        } catch (err) {}
+      });
+    }
+    // 커서·스냅 표시
+    if (cursor && tool && tool.name !== "select") {
+      const s = toScreen(cursor.x, cursor.y);
+      ctx.strokeStyle = "rgba(255,255,255,0.35)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(s[0] - 18, s[1]); ctx.lineTo(s[0] + 18, s[1]);
+      ctx.moveTo(s[0], s[1] - 18); ctx.lineTo(s[0], s[1] + 18);
+      ctx.stroke();
+      if (cursor.snap) {
+        ctx.strokeStyle = "#1baf7a"; ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (cursor.snap === "center") ctx.arc(s[0], s[1], 7, 0, Math.PI * 2);
+        else if (cursor.snap === "mid") { ctx.moveTo(s[0], s[1] - 8); ctx.lineTo(s[0] + 8, s[1] + 6); ctx.lineTo(s[0] - 8, s[1] + 6); ctx.closePath(); }
+        else ctx.rect(s[0] - 6, s[1] - 6, 12, 12);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // ---------- 점 잡기 ----------
+  function resolve(sx, sy, raw) {
+    let w = toWorld(sx, sy);
+    const res = { x: w[0], y: w[1], snap: null };
+    if (raw) return res;
+    if (opts.osnap) {
+      let best = null, bd = 14; // 화면 14px 안의 점
+      S.doc.entities.forEach(function (e) {
+        if (!CAD.layerVisible(e)) return;
+        CAD.snapPoints(e).forEach(function (p) {
+          const s = toScreen(p.x, p.y);
+          const d = Math.hypot(s[0] - sx, s[1] - sy);
+          if (d < bd) { bd = d; best = p; }
+        });
+      });
+      if (tool && tool.pts) {
+        tool.pts.forEach(function (p) {
+          const s = toScreen(p[0], p[1]);
+          const d = Math.hypot(s[0] - sx, s[1] - sy);
+          if (d < bd) { bd = d; best = { x: p[0], y: p[1], kind: "end" }; }
+        });
+      }
+      if (best) return { x: best.x, y: best.y, snap: best.kind };
+    }
+    const last = lastPoint();
+    if (opts.ortho && last) {
+      if (Math.abs(res.x - last[0]) > Math.abs(res.y - last[1])) res.y = last[1];
+      else res.x = last[0];
+    }
+    if (opts.gridSnap) {
+      const st = gridStep(view.scale);
+      if (!(opts.ortho && last) || res.y === last[1]) res.x = Math.round(res.x / st) * st;
+      if (!(opts.ortho && last) || res.x === last[0]) res.y = Math.round(res.y / st) * st;
+    }
+    return res;
+  }
+
+  function lastPoint() {
+    return tool && tool.pts && tool.pts.length ? tool.pts[tool.pts.length - 1] : null;
+  }
+
+  // 화면 안 한 점에서 가장 가까운 도형 (14px 안)
+  function pick(sx, sy) {
+    const w = toWorld(sx, sy);
+    let best = null, bd = 14 / view.scale;
+    for (let i = S.doc.entities.length - 1; i >= 0; i--) {
+      const e = S.doc.entities[i];
+      if (!CAD.layerVisible(e)) continue;
+      let d = CAD.distance(e, w[0], w[1]);
+      if (d > bd && CAD.isClosed(e) && CAD.pointInside(e, w[0], w[1]) && (e.height || e.v !== undefined || e.t !== undefined || e.i !== undefined)) d = bd * 0.99;
+      if (d < bd) { bd = d; best = e; }
+    }
+    return best;
+  }
+
+  // ---------- 도구 ----------
+  function selected() {
+    return S.doc.entities.filter(function (e) { return S.selection.has(e.id); });
+  }
+
+  function setPrompt(text) {
+    const el = document.getElementById("cad-prompt");
+    if (el) el.textContent = text;
+  }
+  function message(text) {
+    const el = document.getElementById("cad-message");
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = !text;
+    clearTimeout(message.t);
+    if (text) message.t = setTimeout(function () { el.hidden = true; }, 3500);
+  }
+  CAD.message = message;
+
+  function threePointArc(p1, p2, p3) {
+    const ax = p1[0], ay = p1[1], bx = p2[0], by = p2[1], cx = p3[0], cy = p3[1];
+    const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+    if (Math.abs(d) < 1e-9) return null;
+    const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d;
+    const uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d;
+    const r = Math.hypot(ax - ux, ay - uy);
+    const ang = function (p) { return (Math.atan2(p[1] - uy, p[0] - ux) * 180) / Math.PI; };
+    let a1 = ang(p1), a2 = ang(p3);
+    // 가운데 점이 반시계 방향 쪽에 있는지 확인
+    const norm = function (a) { a %= 360; return a < 0 ? a + 360 : a; };
+    const ccw = norm(ang(p2) - a1) < norm(a2 - a1);
+    if (!ccw) { const t = a1; a1 = a2; a2 = t; }
+    return { type: "arc", cx: ux, cy: uy, r: r, a1: a1, a2: a2 };
+  }
+
+  function needSelection(t) {
+    if (S.selection.size) return false;
+    t.picking = true;
+    return true;
+  }
+
+  // 도구 목록: 각 도구는 start()로 상태를 만들고 point(p)/number(n)/finish()로 진행
+  const TOOLS = {
+    select: { label: "선택", start: function () { return { name: "select", prompt: "도형을 눌러 선택 (다시 누르면 해제)" }; } },
+    line: {
+      label: "선", alias: ["L", "LINE"],
+      start: function () { return { name: "line", pts: [], prompt: "첫 점" }; },
+      point: function (t, p) {
+        if (t.pts.length) CAD.add({ type: "line", x1: t.pts[t.pts.length - 1][0], y1: t.pts[t.pts.length - 1][1], x2: p[0], y2: p[1] });
+        t.pts.push(p);
+        t.prompt = "다음 점 (끝내려면 확인, 되돌리기 U)";
+      },
+      preview: function (t, c) {
+        const l = t.pts[t.pts.length - 1];
+        return l ? { type: "line", x1: l[0], y1: l[1], x2: c.x, y2: c.y } : null;
+      },
+    },
+    pline: {
+      label: "폴리선", alias: ["PL", "PLINE", "POLYLINE"],
+      start: function () { return { name: "pline", pts: [], prompt: "첫 점" }; },
+      point: function (t, p) {
+        if (t.pts.length > 2 && Math.hypot(p[0] - t.pts[0][0], p[1] - t.pts[0][1]) < 1e-9) return finishPline(t, true);
+        t.pts.push(p);
+        t.prompt = "다음 점 (확인=끝, C=닫기, U=되돌리기)";
+      },
+      preview: function (t, c) {
+        if (!t.pts.length) return null;
+        return { type: "polyline", pts: t.pts.concat([[c.x, c.y]]) };
+      },
+      finish: function (t) { finishPline(t, false); },
+      keyword: function (t, k) { if (k === "C") { finishPline(t, true); return true; } return false; },
+    },
+    rect: {
+      label: "사각형", alias: ["REC", "RECT", "RECTANG"],
+      start: function () { return { name: "rect", pts: [], prompt: "첫 모서리" }; },
+      point: function (t, p) {
+        if (!t.pts.length) { t.pts.push(p); t.prompt = "반대 모서리 (또는 @가로,세로)"; return; }
+        const a = t.pts[0];
+        CAD.add({ type: "rect", x: a[0], y: a[1], w: p[0] - a[0], h: p[1] - a[1] });
+        restart(t);
+      },
+      preview: function (t, c) {
+        const a = t.pts[0];
+        return a ? { type: "rect", x: a[0], y: a[1], w: c.x - a[0], h: c.y - a[1] } : null;
+      },
+    },
+    circle: {
+      label: "원", alias: ["C", "CIRCLE"],
+      start: function () { return { name: "circle", pts: [], prompt: "중심점" }; },
+      point: function (t, p) {
+        if (!t.pts.length) { t.pts.push(p); t.prompt = "원 위의 점 (또는 반지름 숫자)"; return; }
+        const c = t.pts[0];
+        const r = Math.hypot(p[0] - c[0], p[1] - c[1]);
+        if (r > 0) CAD.add({ type: "circle", cx: c[0], cy: c[1], r: r });
+        restart(t);
+      },
+      number: function (t, n) {
+        if (!t.pts.length || !(n > 0)) return false;
+        CAD.add({ type: "circle", cx: t.pts[0][0], cy: t.pts[0][1], r: n });
+        restart(t);
+        return true;
+      },
+      preview: function (t, c) {
+        const a = t.pts[0];
+        if (!a) return null;
+        const r = Math.hypot(c.x - a[0], c.y - a[1]);
+        return r > 0 ? [{ type: "circle", cx: a[0], cy: a[1], r: r }, { type: "rubber", x1: a[0], y1: a[1], x2: c.x, y2: c.y }] : null;
+      },
+    },
+    arc: {
+      label: "호", alias: ["A", "ARC"],
+      start: function () { return { name: "arc", pts: [], prompt: "시작점" }; },
+      point: function (t, p) {
+        t.pts.push(p);
+        if (t.pts.length === 1) t.prompt = "호 위의 가운데 점";
+        else if (t.pts.length === 2) t.prompt = "끝점";
+        else {
+          const a = threePointArc(t.pts[0], t.pts[1], t.pts[2]);
+          if (a) CAD.add(a); else message("세 점이 한 줄 위에 있어요");
+          restart(t);
+        }
+      },
+      preview: function (t, c) {
+        if (t.pts.length === 1) return { type: "line", x1: t.pts[0][0], y1: t.pts[0][1], x2: c.x, y2: c.y };
+        if (t.pts.length === 2) return threePointArc(t.pts[0], t.pts[1], [c.x, c.y]);
+        return null;
+      },
+    },
+    text: {
+      label: "글자", alias: ["T", "TEXT", "DT", "MT"],
+      start: function () { return { name: "text", pts: [], prompt: "글자를 넣을 점" }; },
+      point: function (t, p) {
+        const s = window.prompt("글자 내용", "");
+        if (s) CAD.add({ type: "text", x: p[0], y: p[1], text: s, size: opts.textSize });
+      },
+    },
+    dim: {
+      label: "치수", alias: ["DIM", "DLI", "DAL"],
+      start: function () { return { name: "dim", pts: [], prompt: "첫 점" }; },
+      point: function (t, p) {
+        t.pts.push(p);
+        if (t.pts.length === 1) { t.prompt = "둘째 점"; return; }
+        if (t.pts.length === 2) { t.prompt = "치수선 위치"; return; }
+        CAD.add(dimFrom(t.pts[0], t.pts[1], p));
+        restart(t);
+      },
+      preview: function (t, c) {
+        if (t.pts.length === 1) return { type: "rubber", x1: t.pts[0][0], y1: t.pts[0][1], x2: c.x, y2: c.y };
+        if (t.pts.length === 2) return dimFrom(t.pts[0], t.pts[1], [c.x, c.y]);
+        return null;
+      },
+    },
+    move: makeXform("move", "이동", ["M", "MOVE"], false),
+    copy: makeXform("copy", "복사", ["CO", "CP", "COPY"], true),
+    rotate: {
+      label: "회전", alias: ["RO", "ROTATE"],
+      start: function () { const t = { name: "rotate", pts: [], prompt: "기준점" }; if (needSelection(t)) t.prompt = "회전할 도형을 누르고 확인"; return t; },
+      point: function (t, p) {
+        if (!t.pts.length) { t.pts.push(p); t.prompt = "각도 숫자(반시계 +) 또는 방향 점"; return; }
+        const b = t.pts[0];
+        doRotate(b, (Math.atan2(p[1] - b[1], p[0] - b[0]) * 180) / Math.PI, t);
+      },
+      number: function (t, n) { if (!t.pts.length) return false; doRotate(t.pts[0], n, t); return true; },
+      preview: function (t, c) {
+        if (!t.pts.length) return null;
+        const b = t.pts[0];
+        const list = selected().map(function (e) { return JSON.parse(JSON.stringify(e)); });
+        CAD.rotate(list, b[0], b[1], (Math.atan2(c.y - b[1], c.x - b[0]) * 180) / Math.PI);
+        return list.concat([{ type: "rubber", x1: b[0], y1: b[1], x2: c.x, y2: c.y }]);
+      },
+    },
+    scale: {
+      label: "크기", alias: ["SC", "SCALE"],
+      start: function () { const t = { name: "scale", pts: [], prompt: "기준점" }; if (needSelection(t)) t.prompt = "크기를 바꿀 도형을 누르고 확인"; return t; },
+      point: function (t, p) {
+        if (!t.pts.length) { t.pts.push(p); t.prompt = "배율 숫자 (예: 2 = 두 배, 0.5 = 절반)"; }
+      },
+      number: function (t, n) {
+        if (!t.pts.length || !(n > 0)) return false;
+        CAD.checkpoint();
+        CAD.scaleBy(selected(), t.pts[0][0], t.pts[0][1], n);
+        CAD.changed();
+        endTool();
+        return true;
+      },
+    },
+    mirror: {
+      label: "대칭", alias: ["MI", "MIRROR"],
+      start: function () { const t = { name: "mirror", pts: [], prompt: "대칭선 첫 점" }; if (needSelection(t)) t.prompt = "대칭할 도형을 누르고 확인"; return t; },
+      point: function (t, p) {
+        if (!t.pts.length) { t.pts.push(p); t.prompt = "대칭선 둘째 점 (원본은 남김)"; return; }
+        const a = t.pts[0];
+        CAD.checkpoint();
+        const copies = selected().map(CAD.clone);
+        CAD.mirror(copies, a[0], a[1], p[0], p[1]);
+        copies.forEach(function (e) { S.doc.entities.push(e); });
+        S.selection = new Set(copies.map(function (e) { return e.id; }));
+        CAD.changed();
+        endTool();
+      },
+      preview: function (t, c) {
+        if (!t.pts.length) return null;
+        const a = t.pts[0];
+        const list = selected().map(function (e) { return JSON.parse(JSON.stringify(e)); });
+        CAD.mirror(list, a[0], a[1], c.x, c.y);
+        return list.concat([{ type: "rubber", x1: a[0], y1: a[1], x2: c.x, y2: c.y }]);
+      },
+    },
+    offset: {
+      label: "간격띄우기", alias: ["O", "OFFSET"],
+      start: function () { return { name: "offset", prompt: "간격 거리 숫자", dist: null }; },
+      number: function (t, n) {
+        if (!(n > 0)) return false;
+        t.dist = n; t.target = null; t.prompt = "띄울 도형을 누르세요 (선·원·호·사각형)";
+        return true;
+      },
+      point: function (t, p, sx, sy) {
+        if (t.dist == null) { message("먼저 거리를 숫자로 입력하세요"); return; }
+        if (!t.target) {
+          const e = pick(sx, sy);
+          if (!e || ["line", "circle", "arc", "rect"].indexOf(e.type) < 0) { message("선·원·호·사각형을 눌러 주세요"); return; }
+          t.target = e; S.selection = new Set([e.id]); t.prompt = "어느 쪽으로? (그쪽을 누르세요)";
+          return;
+        }
+        const n = offsetEntity(t.target, t.dist, p);
+        if (n) CAD.add(n); else message("이 방향으로는 만들 수 없어요");
+        t.target = null; S.selection.clear(); t.prompt = "띄울 도형을 누르세요 (끝내려면 확인)";
+      },
+    },
+    dist: {
+      label: "거리", alias: ["DI", "DIST", "MEA"],
+      start: function () { return { name: "dist", pts: [], prompt: "첫 점" }; },
+      point: function (t, p) {
+        t.pts.push(p);
+        if (t.pts.length === 1) { t.prompt = "둘째 점"; return; }
+        const a = t.pts[0];
+        const d = Math.hypot(p[0] - a[0], p[1] - a[1]);
+        const ang = (Math.atan2(p[1] - a[1], p[0] - a[0]) * 180) / Math.PI;
+        message("거리 " + CAD.fmt(d) + " mm · 각도 " + CAD.fmt(ang) + "° · Δx " + CAD.fmt(p[0] - a[0]) + " · Δy " + CAD.fmt(p[1] - a[1]));
+        t.pts = []; t.prompt = "첫 점";
+      },
+      preview: function (t, c) {
+        const a = t.pts[0];
+        return a ? { type: "rubber", x1: a[0], y1: a[1], x2: c.x, y2: c.y } : null;
+      },
+    },
+  };
+  CAD.TOOLS = TOOLS;
+
+  function dimFrom(a, b, p) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+    const off = ((p[0] - a[0]) * -dy + (p[1] - a[1]) * dx) / len;
+    return { type: "dim", x1: a[0], y1: a[1], x2: b[0], y2: b[1], off: off };
+  }
+
+  function finishPline(t, closed) {
+    if (t.pts.length >= 2) CAD.add({ type: "polyline", pts: t.pts, closed: closed && t.pts.length >= 3 });
+    restart(t);
+  }
+
+  function doRotate(b, deg, t) {
+    CAD.checkpoint();
+    CAD.rotate(selected(), b[0], b[1], deg);
+    CAD.changed();
+    endTool();
+  }
+
+  function makeXform(name, label, alias, isCopy) {
+    return {
+      label: label, alias: alias,
+      start: function () {
+        const t = { name: name, pts: [], prompt: "기준점" };
+        if (needSelection(t)) t.prompt = label + "할 도형을 누르고 확인";
+        return t;
+      },
+      point: function (t, p) {
+        if (!t.pts.length) { t.pts.push(p); t.prompt = "옮길 위치 (또는 @dx,dy)"; return; }
+        const b = t.pts[0];
+        CAD.checkpoint();
+        if (isCopy) {
+          const copies = selected().map(CAD.clone);
+          CAD.move(copies, p[0] - b[0], p[1] - b[1]);
+          copies.forEach(function (e) { S.doc.entities.push(e); });
+          CAD.changed();
+          t.prompt = "다음 위치 (끝내려면 확인)";
+        } else {
+          CAD.move(selected(), p[0] - b[0], p[1] - b[1]);
+          CAD.changed();
+          endTool();
+        }
+      },
+      preview: function (t, c) {
+        if (!t.pts.length) return null;
+        const b = t.pts[0];
+        const list = selected().map(function (e) { return JSON.parse(JSON.stringify(e)); });
+        CAD.move(list, c.x - b[0], c.y - b[1]);
+        return list.concat([{ type: "rubber", x1: b[0], y1: b[1], x2: c.x, y2: c.y }]);
+      },
+    };
+  }
+
+  function offsetEntity(e, d, p) {
+    if (e.type === "line") {
+      const dx = e.x2 - e.x1, dy = e.y2 - e.y1, len = Math.hypot(dx, dy) || 1;
+      let nx = -dy / len, ny = dx / len;
+      if ((p[0] - e.x1) * nx + (p[1] - e.y1) * ny < 0) { nx = -nx; ny = -ny; }
+      return { type: "line", layer: e.layer, x1: e.x1 + nx * d, y1: e.y1 + ny * d, x2: e.x2 + nx * d, y2: e.y2 + ny * d };
+    }
+    if (e.type === "circle" || e.type === "arc") {
+      const out = Math.hypot(p[0] - e.cx, p[1] - e.cy) > e.r;
+      const r = e.r + (out ? d : -d);
+      if (r <= 0) return null;
+      return Object.assign({}, e, { r: r, id: undefined });
+    }
+    if (e.type === "rect") {
+      const out = !CAD.pointInside(e, p[0], p[1]);
+      const k = out ? d : -d;
+      if (e.w + 2 * k <= 0 || e.h + 2 * k <= 0) return null;
+      return { type: "rect", layer: e.layer, x: e.x - k, y: e.y - k, w: e.w + 2 * k, h: e.h + 2 * k };
+    }
+    return null;
+  }
+
+  function restart(t) {
+    t.pts = [];
+    const fresh = TOOLS[t.name].start();
+    Object.assign(t, fresh);
+  }
+
+  function setTool(name) {
+    const def = TOOLS[name] || TOOLS.select;
+    tool = def.start();
+    if (tool.name === "select") tool.picking = false;
+    setPrompt(tool.prompt);
+    document.querySelectorAll("[data-tool]").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.tool === tool.name);
+    });
+    draw();
+  }
+  function endTool() { setTool("select"); }
+  CAD.setTool = setTool;
+  CAD.currentTool = function () { return tool; };
+
+  // 확인(Enter): 선택 단계 끝내기 / 여러 점 도구 끝내기
+  function confirm() {
+    if (!tool) return;
+    const def = TOOLS[tool.name];
+    if (tool.picking) {
+      if (!S.selection.size) { message("먼저 도형을 눌러 선택하세요"); return; }
+      tool.picking = false;
+      tool.prompt = def.start().prompt.replace(/.*누르고 확인/, "기준점");
+      if (tool.name === "mirror") tool.prompt = "대칭선 첫 점";
+      setPrompt(tool.prompt);
+      return;
+    }
+    if (def.finish) def.finish(tool);
+    if (tool.name !== "select") endTool();
+  }
+  function cancel() {
+    if (tool && tool.name === "select") { S.selection.clear(); CAD.changed(); }
+    endTool();
+  }
+  CAD.confirm = confirm;
+  CAD.cancel = cancel;
+
+  function feedPoint(p, sx, sy) {
+    const def = TOOLS[tool.name];
+    if (def.point) def.point(tool, p, sx, sy);
+    setPrompt(tool.prompt);
+    draw();
+  }
+
+  // ---------- 명령줄 ----------
+  function parseNumber(s) {
+    if (!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s)) return null;
+    return Number(s);
+  }
+
+  function runInput(raw) {
+    const s = String(raw).trim();
+    if (!s) { confirm(); return; }
+    const up = s.toUpperCase();
+    // 명령어
+    for (const name in TOOLS) {
+      const def = TOOLS[name];
+      if ((def.alias || []).indexOf(up) >= 0 || def.label === s) { setTool(name); return; }
+    }
+    if (up === "E" || up === "ERASE" || up === "DEL") { eraseSelection(); return; }
+    if (up === "Z" || up === "ZE" || up === "ZOOM") { zoomExtents(); return; }
+    if (up === "U" && tool && tool.pts && tool.pts.length) { tool.pts.pop(); draw(); return; }
+    if (up === "U" || up === "UNDO") { CAD.undo(); return; }
+    if (up === "REDO") { CAD.redo(); return; }
+    if (tool && TOOLS[tool.name].keyword && TOOLS[tool.name].keyword(tool, up)) { setPrompt(tool.prompt); draw(); return; }
+    if (!tool || tool.name === "select" || tool.picking) { message("모르는 명령: " + s); return; }
+
+    // 숫자 하나: 도구가 숫자를 원하면 그대로, 아니면 커서 방향으로 그 거리
+    const num = parseNumber(s);
+    if (num !== null) {
+      const def = TOOLS[tool.name];
+      if (def.number && def.number(tool, num)) { setPrompt(tool.prompt); draw(); return; }
+      const last = lastPoint();
+      if (last) {
+        let ang = 0;
+        if (cursor) ang = Math.atan2(cursor.y - last[1], cursor.x - last[0]);
+        if (opts.ortho) ang = Math.round(ang / (Math.PI / 2)) * (Math.PI / 2);
+        feedPoint([last[0] + num * Math.cos(ang), last[1] + num * Math.sin(ang)]);
+        return;
+      }
+      message("좌표는 x,y 처럼 입력하세요");
+      return;
+    }
+    // 좌표
+    let m = s.match(/^@\s*([-+.\d]+)\s*<\s*([-+.\d]+)$/);
+    const last = lastPoint() || [0, 0];
+    if (m) {
+      const d = Number(m[1]), a = (Number(m[2]) * Math.PI) / 180;
+      feedPoint([last[0] + d * Math.cos(a), last[1] + d * Math.sin(a)]);
+      return;
+    }
+    m = s.match(/^(@?)\s*([-+.\d]+)\s*,\s*([-+.\d]+)$/);
+    if (m) {
+      const x = Number(m[2]), y = Number(m[3]);
+      if (!isFinite(x) || !isFinite(y)) { message("숫자를 확인하세요"); return; }
+      feedPoint(m[1] ? [last[0] + x, last[1] + y] : [x, y]);
+      return;
+    }
+    message("이해하지 못했어요: " + s);
+  }
+  CAD.runInput = runInput;
+
+  function eraseSelection() {
+    if (!S.selection.size) { message("지울 도형을 먼저 선택하세요"); return; }
+    CAD.checkpoint();
+    CAD.remove(Array.from(S.selection));
+  }
+  CAD.eraseSelection = eraseSelection;
+
+  // ---------- 손가락·마우스 ----------
+  const pointers = new Map();
+  let gesture = null; // {type:'pan'|'pinch'|'tap', ...}
+
+  function localXY(ev) {
+    const r = canvas.getBoundingClientRect();
+    return [ev.clientX - r.left, ev.clientY - r.top];
+  }
+
+  function onDown(ev) {
+    canvas.setPointerCapture(ev.pointerId);
+    const xy = localXY(ev);
+    pointers.set(ev.pointerId, xy);
+    if (pointers.size === 2) {
+      const ps = Array.from(pointers.values());
+      gesture = { type: "pinch", d: Math.hypot(ps[0][0] - ps[1][0], ps[0][1] - ps[1][1]), m: [(ps[0][0] + ps[1][0]) / 2, (ps[0][1] + ps[1][1]) / 2] };
+      return;
+    }
+    if (pointers.size > 2) return;
+    const panButton = ev.button === 1 || ev.button === 2;
+    gesture = { type: panButton ? "pan" : "tap", start: xy, last: xy, moved: false, mouse: ev.pointerType === "mouse" };
+    if (!panButton) {
+      cursor = resolve(xy[0], xy[1]);
+      draw();
+    }
+  }
+
+  function onMove(ev) {
+    const xy = localXY(ev);
+    if (!pointers.has(ev.pointerId)) {
+      // 마우스 움직임 (누르지 않음): 미리보기만
+      if (ev.pointerType === "mouse") { cursor = resolve(xy[0], xy[1]); updateCoords(); draw(); }
+      return;
+    }
+    pointers.set(ev.pointerId, xy);
+    if (!gesture) return;
+    if (gesture.type === "pinch" && pointers.size >= 2) {
+      const ps = Array.from(pointers.values());
+      const d = Math.hypot(ps[0][0] - ps[1][0], ps[0][1] - ps[1][1]);
+      const m = [(ps[0][0] + ps[1][0]) / 2, (ps[0][1] + ps[1][1]) / 2];
+      view.cx -= (m[0] - gesture.m[0]) / view.scale;
+      view.cy += (m[1] - gesture.m[1]) / view.scale;
+      if (gesture.d > 0) zoomAt(m[0], m[1], d / gesture.d);
+      gesture.d = d; gesture.m = m;
+      draw();
+      return;
+    }
+    const dx = xy[0] - gesture.last[0], dy = xy[1] - gesture.last[1];
+    if (Math.hypot(xy[0] - gesture.start[0], xy[1] - gesture.start[1]) > 8) gesture.moved = true;
+    // 선택 도구에서 끌면 화면 이동, 그리기 도구에서는 점 위치 미리보기
+    const drawing = tool && tool.name !== "select" && !tool.picking;
+    if (gesture.type === "pan" || (!drawing && gesture.moved)) {
+      gesture.type = "pan";
+      view.cx -= dx / view.scale;
+      view.cy += dy / view.scale;
+    } else {
+      cursor = resolve(xy[0], xy[1]);
+      updateCoords();
+    }
+    gesture.last = xy;
+    draw();
+  }
+
+  function onUp(ev) {
+    const xy = localXY(ev);
+    pointers.delete(ev.pointerId);
+    const g = gesture;
+    if (pointers.size === 0) gesture = null;
+    if (!g || g.type === "pinch") {
+      if (pointers.size === 1) {
+        // 손가락 하나 남으면 이어서 이동
+        const rest = Array.from(pointers.values())[0];
+        gesture = { type: "pan", start: rest, last: rest, moved: true };
+      }
+      return;
+    }
+    if (g.type !== "tap") return;
+    const drawing = tool && tool.name !== "select" && !tool.picking;
+    if (drawing) {
+      cursor = resolve(xy[0], xy[1]);
+      feedPoint([cursor.x, cursor.y], xy[0], xy[1]);
+      if (ev.pointerType !== "mouse") { /* 손가락은 떼면 커서 유지 (미리보기용) */ }
+    } else if (!g.moved) {
+      const e = pick(xy[0], xy[1]);
+      if (e) {
+        if (S.selection.has(e.id)) S.selection.delete(e.id); else S.selection.add(e.id);
+      } else if (!tool || !tool.picking) S.selection.clear();
+      CAD.changed();
+    }
+  }
+
+  function updateCoords() {
+    const el = document.getElementById("cad-coords");
+    if (!el || !cursor) return;
+    let t = "x " + CAD.fmt(cursor.x) + "  y " + CAD.fmt(cursor.y);
+    const last = lastPoint();
+    if (last) t += "  · 길이 " + CAD.fmt(Math.hypot(cursor.x - last[0], cursor.y - last[1])) + " · " + CAD.fmt((Math.atan2(cursor.y - last[1], cursor.x - last[0]) * 180) / Math.PI) + "°";
+    el.textContent = t;
+  }
+
+  function resize() {
+    if (!canvas) return;
+    const r = canvas.parentElement.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const first = !W;
+    dpr = window.devicePixelRatio || 1;
+    W = r.width; H = r.height;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    canvas.style.width = W + "px";
+    canvas.style.height = H + "px";
+    if (first) zoomExtents(); else drawNow();
+  }
+
+  function init() {
+    canvas = document.getElementById("cad-canvas");
+    ctx = canvas.getContext("2d");
+    canvas.addEventListener("pointerdown", onDown);
+    canvas.addEventListener("pointermove", onMove);
+    canvas.addEventListener("pointerup", onUp);
+    canvas.addEventListener("pointercancel", function (ev) { pointers.delete(ev.pointerId); gesture = null; });
+    canvas.addEventListener("pointerleave", function (ev) { if (ev.pointerType === "mouse" && !pointers.size) { cursor = null; draw(); } });
+    canvas.addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
+    canvas.addEventListener("wheel", function (ev) {
+      ev.preventDefault();
+      const xy = localXY(ev);
+      zoomAt(xy[0], xy[1], Math.exp(-ev.deltaY * 0.0015));
+    }, { passive: false });
+    window.addEventListener("resize", resize);
+    if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas.parentElement);
+    document.addEventListener("cad-changed", draw);
+    setTool("select");
+    resize();
+  }
+
+  Object.assign(CAD, {
+    init2d: init,
+    draw: draw,
+    drawNow: drawNow,
+    renderTo: renderTo,
+    zoomExtents: zoomExtents,
+    zoomAt: function (k) { zoomAt(W / 2, H / 2, k); },
+    resize2d: resize,
+    selected: selected,
+    threePointArc: threePointArc,
+    canvasSize: function () { return [W, H]; },
+  });
+})();

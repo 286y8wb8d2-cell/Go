@@ -298,9 +298,108 @@ async function testWorkoutMonthly(browser) {
   await page.context().close();
 }
 
+// 웹 CAD (cad/): 명령줄로 그리기 · 내보내기(PDF·DXF·STL) · 시뮬레이션 · AI 도구 호출(가짜 응답)
+const FAKE_SDK = `
+class APIError extends Error {}
+class AuthenticationError extends APIError {}
+class PermissionDeniedError extends APIError {}
+class RateLimitError extends APIError {}
+class APIConnectionError extends APIError {}
+let n = 0;
+export default class Anthropic {
+  constructor(o) {
+    this.beta = { messages: { create: async (req) => {
+      (window.__aiReqs = window.__aiReqs || []).push(JSON.parse(JSON.stringify(req)));
+      n++;
+      if (n === 1) return { stop_reason: "tool_use", content: [
+        { type: "text", text: "판을 그릴게요" },
+        { type: "tool_use", id: "t1", name: "add_entities", input: { entities: [
+          { type: "rect", x: 0, y: 0, w: 100, h: 50, height: 20, layer: "외곽" },
+          { type: "circle", cx: 50, cy: 25, r: 10 },
+          { type: "circle", cx: 50, cy: 25, r: -1 } ] } },
+        { type: "tool_use", id: "t2", name: "look", input: {} } ] };
+      return { stop_reason: "end_turn", content: [{ type: "text", text: "완료했어요" }] };
+    } } };
+  }
+}
+Anthropic.APIError = APIError; Anthropic.AuthenticationError = AuthenticationError; Anthropic.PermissionDeniedError = PermissionDeniedError;
+Anthropic.RateLimitError = RateLimitError; Anthropic.APIConnectionError = APIConnectionError;
+`;
+
+async function testCad(browser) {
+  const page = await newPage(browser);
+  await page.route("https://esm.sh/**", (route) => route.fulfill({ status: 200, contentType: "application/javascript", body: FAKE_SDK, headers: { "access-control-allow-origin": "*" } }));
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  // 명령줄로 선 그리기: L → 0,0 → 100,0 → @0,50 → 확인
+  for (const cmd of ["L", "0,0", "100,0", "@0,50"]) {
+    await page.fill("#cmd-input", cmd);
+    await page.press("#cmd-input", "Enter");
+  }
+  await page.click("#btn-ok");
+  let ents = await page.evaluate(() => CAD.state.doc.entities);
+  check("CAD: 명령줄로 선 2개", ents.length === 2 && ents[1].x2 === 100 && ents[1].y2 === 50, JSON.stringify(ents));
+  // 원: C → 50,50 → 20
+  for (const cmd of ["C", "50,50", "20"]) { await page.fill("#cmd-input", cmd); await page.press("#cmd-input", "Enter"); }
+  ents = await page.evaluate(() => CAD.state.doc.entities);
+  check("CAD: 원 반지름 입력", ents.length === 3 && ents[2].r === 20);
+  // 화면 터치로 사각형 (두 번 누르기)
+  await page.click('[data-tool="rect"]');
+  const box = await page.$eval("#cad-canvas", (c) => { const r = c.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
+  await page.mouse.click(box[0] + 60, box[1] + 60);
+  await page.mouse.click(box[0] + 140, box[1] + 120);
+  ents = await page.evaluate(() => CAD.state.doc.entities);
+  check("CAD: 화면을 눌러 사각형", ents.length === 4 && ents[3].type === "rect" && ents[3].w > 0);
+  await page.click("#btn-esc");
+  await page.click('[data-act="undo"]');
+  check("CAD: 되돌리기", (await page.evaluate(() => CAD.state.doc.entities.length)) === 3);
+  // 내보내기
+  const out = await page.evaluate(() => {
+    const pdf = CAD.makePdf({ paper: "A4" });
+    const head = String.fromCharCode.apply(null, pdf.bytes.slice(0, 5));
+    const dxf = CAD.makeDxf();
+    const back = CAD.parseDxf(dxf);
+    return { head: head, label: pdf.label, n: back.entities.length, svg: CAD.makeSvg().indexOf("<svg") === 0 };
+  });
+  check("CAD: PDF 만들기", out.head === "%PDF-" && /1:|:1/.test(out.label), JSON.stringify(out));
+  check("CAD: DXF 내보내기→다시 읽기", out.n === 3, JSON.stringify(out));
+  check("CAD: SVG", out.svg);
+  // 예제 판 → 3D STL, 커패시터 → 전기장 해석 (확인 창은 newPage가 자동으로 누름)
+  await page.click("#btn-menu");
+  await page.click('[data-example="plate"]');
+  await page.click('[data-view="3d"]');
+  await page.waitForTimeout(300);
+  const tris = await page.evaluate(() => CAD.makeStl().triangles);
+  check("CAD: 3D 입체 → STL", tris > 50, String(tris));
+  await page.click("#btn-menu");
+  await page.click('[data-example="cap"]');
+  const sim = await page.evaluate(() => CAD.simRunToEnd({ kind: "electro", res: 3000 }, 3000));
+  check("CAD: 전기장 시뮬레이션 수렴", /수렴/.test(sim) && /100 V/.test(sim), sim);
+  const cfd = await page.evaluate(() => { CAD.showView("sim"); return CAD.simRunToEnd({ kind: "cfd", res: 3000, re: 80 }, 1500); });
+  check("CAD: 유체 시뮬레이션", /레이놀즈수/.test(cfd) && !/불안정/.test(cfd), cfd);
+  // AI: 가짜 응답으로 도구 실행 흐름 확인
+  await page.evaluate(() => { localStorage.setItem("cad-api-key", "test-key"); CAD.replaceDoc(CAD.newDoc()); });
+  await page.click('[data-view="2d"]');
+  await page.click("#btn-ai");
+  await page.fill("#ai-input", "판 그려 줘");
+  await page.click("#ai-send");
+  await page.waitForFunction(() => /완료했어요/.test(document.getElementById("ai-log").textContent), null, { timeout: 5000 });
+  const ai = await page.evaluate(() => ({ ents: CAD.state.doc.entities, reqs: window.__aiReqs, layers: CAD.state.doc.layers.map((l) => l.name) }));
+  const rect = ai.ents.find((e) => e.type === "rect");
+  check("AI: 도구로 도형 추가 (사각형 세로 h와 3D 높이 구분)", ai.ents.length === 2 && rect && rect.h === 50 && rect.height === 20 && ai.layers.indexOf("외곽") >= 0, JSON.stringify(ai.ents));
+  const second = ai.reqs[1];
+  const results = second && second.messages[second.messages.length - 1].content;
+  check("AI: 도구 결과(오류 표시·그림) 돌려줌", results && results.length === 2 && /errors/.test(results[0].content) && /#2/.test(results[0].content) && results[1].content.some((c) => c.type === "image"));
+  check("AI: 요청 설정 (모델·거절 대비 fallback)", ai.reqs[0].model === "claude-opus-5-5" && ai.reqs[0].fallbacks === "default" && ai.reqs[0].tools.length >= 10);
+  await page.click('[data-act="undo"]');
+  check("AI: 되돌리기 한 번에 AI 작업 취소", (await page.evaluate(() => CAD.state.doc.entities.length)) === 0);
+  check("CAD: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
+  await page.context().close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

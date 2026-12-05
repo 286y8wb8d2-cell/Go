@@ -1,0 +1,482 @@
+// =============================================
+// AI 설계 도우미 (Claude) — 대화하면서 도면을 같이 그림
+// - 브라우저에서 바로 Anthropic API를 부름 (서버 없음). API 키는 이 기기에만 저장 (cad-api-key)
+// - Claude가 쓸 수 있는 도구: 도면 읽기, 그림으로 보기, 도형 추가/수정/삭제/변형, 층, 시뮬레이션, 내보내기
+// - AI가 한 번 답하는 동안 바꾼 것은 "되돌리기" 한 번으로 모두 취소됨
+// =============================================
+(function () {
+  const S = CAD.state;
+  const KEY_STORE = "cad-api-key";
+  const MODEL_STORE = "cad-ai-model";
+  const LOG_STORE = "cad-chat-log";
+  const SDK_URL = "https://esm.sh/@anthropic-ai/sdk";
+  const MAX_TURNS = 30;
+
+  let messages = []; // API에 보내는 대화 (이번 접속 동안)
+  let busy = false;
+  let sdkPromise = null;
+  let pendingImage = null; // 사용자가 붙인 사진 (스케치 등)
+
+  const SYSTEM = [
+    "당신은 웹 CAD 앱 안에서 사용자와 함께 도면을 설계하는 엔지니어 파트너입니다.",
+    "사용자는 코딩·CAD 초보일 수 있으니 한국어로 쉽고 짧게 설명하세요.",
+    "",
+    "## 도면 규칙",
+    "- 단위는 mm. 좌표계는 오른쪽이 +x, 위쪽이 +y (오토캐드와 같음). 각도는 도(°), +x축에서 반시계 방향이 +.",
+    "- 도형: line(x1,y1,x2,y2) · rect(x,y=왼쪽 아래 모서리, w,h) · circle(cx,cy,r) · arc(cx,cy,r,a1,a2: a1에서 반시계로 a2까지) ·",
+    "  polyline(pts=[[x,y],...], closed) · text(x,y=글자 왼쪽 아래, text, size=글자 높이) · dim(x1,y1,x2,y2 두 점 사이 치수, off=치수선을 띄울 거리, 왼쪽(반시계 방향 법선)이 +).",
+    "- 모든 도형에 layer(층 이름)를 줄 수 있음. 외곽선·중심선·치수·글자처럼 층을 나눠 쓰면 좋음.",
+    "- 3D: 닫힌 도형(rect, circle, closed polyline)에 height(높이)를 주면 위로 밀어 올린 입체, z는 바닥 높이. 높이 있는 도형 안의 높이 없는 닫힌 도형은 구멍. 열린 선에 height를 주면 벽. (rect의 h는 세로 길이일 뿐 3D 높이가 아님)",
+    "- 시뮬레이션 속성: v(전압 V, 정전기장), i(전류 A, 화면 밖으로 나오는 방향 +, 자기장), t(온도 °C, 열전도), wall=false(유체 해석에서 장애물 아님).",
+    "  유체(cfd)는 왼쪽에서 오른쪽으로 바람이 부는 2D 흐름이고 보이는 도형이 모두 장애물(wall=false 제외).",
+    "",
+    "## 일하는 방식",
+    "- 기존 도면을 고치기 전에는 get_drawing으로 현재 상태(도형 id 포함)를 확인하세요.",
+    "- 도형은 add_entities로 한 번에 여러 개 넣으세요. 치수(dim)와 글자도 실제 도면처럼 넣으면 좋습니다.",
+    "- 그린 뒤에는 look으로 그림을 보고 겹침·빠진 부분이 없는지 직접 확인하고 고치세요.",
+    "- 요구가 모호하면 합리적인 표준 치수로 먼저 그려 보고, 어떤 가정을 했는지 짧게 알려 주세요.",
+    "- 실제 공학 판단(강도, 공차, 안전)이 필요한 부분은 근거와 한계를 함께 말하세요. 이 앱의 시뮬레이션은 2D 근사입니다.",
+    "- 답은 짧게: 무엇을 그렸는지, 다음에 해 볼 만한 것 한두 가지.",
+  ].join("\n");
+
+  const NUM = { type: "number" };
+  const ENTITY_SCHEMA = {
+    type: "object",
+    properties: {
+      type: { type: "string", enum: ["line", "rect", "circle", "arc", "polyline", "text", "dim"] },
+      x1: NUM, y1: NUM, x2: NUM, y2: NUM, x: NUM, y: NUM, w: NUM, h: { type: "number", description: "rect의 세로 길이 (3D 높이가 아님)" },
+      cx: NUM, cy: NUM, r: NUM, a1: NUM, a2: NUM, off: NUM, size: NUM,
+      pts: { type: "array", items: { type: "array", items: NUM } },
+      closed: { type: "boolean" },
+      text: { type: "string" },
+      layer: { type: "string" },
+      height: { type: "number", description: "3D 밀어 올리기 높이(mm)" },
+      z: { type: "number", description: "3D 바닥 높이(mm)" },
+      v: { type: "number", description: "전압(V)" },
+      i: { type: "number", description: "전류(A)" },
+      t: { type: "number", description: "온도(°C)" },
+      wall: { type: "boolean" },
+    },
+    required: ["type"],
+  };
+
+  const TOOLS = [
+    { name: "get_drawing", description: "현재 도면의 층과 모든 도형(id, 좌표, 속성)과 전체 범위를 JSON으로 받습니다.", input_schema: { type: "object", properties: {} } },
+    {
+      name: "look",
+      description: "도면을 그림(PNG)으로 봅니다. view: '2d'(기본, 전체가 보이게 맞춤), '3d'(3D 화면), 'sim'(마지막 시뮬레이션 결과).",
+      input_schema: { type: "object", properties: { view: { type: "string", enum: ["2d", "3d", "sim"] } } },
+    },
+    {
+      name: "add_entities",
+      description: "도형 여러 개를 추가합니다. rect의 h는 세로 길이이고, 3D 높이는 height입니다. 추가된 id 목록을 돌려줍니다.",
+      input_schema: { type: "object", properties: { entities: { type: "array", items: ENTITY_SCHEMA } }, required: ["entities"] },
+    },
+    {
+      name: "update_entities",
+      description: "도형의 값을 바꿉니다. 각 항목에 id와 바꿀 필드만 넣으세요(좌표, layer, height, z, v, i, t, wall, text 등). 속성을 없애려면 값을 null로.",
+      input_schema: {
+        type: "object",
+        properties: { updates: { type: "array", items: { type: "object", properties: Object.assign({ id: { type: "integer" } }, ENTITY_SCHEMA.properties), required: ["id"] } } },
+        required: ["updates"],
+      },
+    },
+    {
+      name: "delete_entities",
+      description: "id로 도형을 지웁니다.",
+      input_schema: { type: "object", properties: { ids: { type: "array", items: { type: "integer" } } }, required: ["ids"] },
+    },
+    {
+      name: "transform_entities",
+      description: "도형을 이동(move: dx,dy) · 복사(copy: dx,dy, count=반복 개수) · 회전(rotate: cx,cy,angle) · 크기(scale: cx,cy,factor) · 대칭 복사(mirror: x1,y1,x2,y2 대칭선)합니다.",
+      input_schema: {
+        type: "object",
+        properties: {
+          ids: { type: "array", items: { type: "integer" } },
+          op: { type: "string", enum: ["move", "copy", "rotate", "scale", "mirror"] },
+          dx: NUM, dy: NUM, count: { type: "integer" }, cx: NUM, cy: NUM, angle: NUM, factor: NUM, x1: NUM, y1: NUM, x2: NUM, y2: NUM,
+        },
+        required: ["ids", "op"],
+      },
+    },
+    {
+      name: "set_layer",
+      description: "층을 만들거나 바꿉니다. color는 #rrggbb, current=true면 이후 새 도형의 기본 층, hidden=true면 숨김.",
+      input_schema: { type: "object", properties: { name: { type: "string" }, color: { type: "string" }, current: { type: "boolean" }, hidden: { type: "boolean" } }, required: ["name"] },
+    },
+    { name: "clear_drawing", description: "도면의 모든 도형을 지웁니다 (층은 남음). 새로 그릴 때만 쓰세요.", input_schema: { type: "object", properties: {} } },
+    { name: "set_drawing_name", description: "도면 이름(표제란에 들어감)을 정합니다.", input_schema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
+    {
+      name: "run_simulation",
+      description: "2D 시뮬레이션을 실행하고 결과 숫자와 그림을 받습니다. kind: electro(정전기장, v 필요) · magnet(자기장, i 필요) · heat(열전도, t 필요) · cfd(유체). resolution=격자 칸 수(기본 12000), reynolds(cfd, 기본 100), show(cfd: speed|vort|press), ambient(heat 주변 온도, 기본 20).",
+      input_schema: {
+        type: "object",
+        properties: { kind: { type: "string", enum: ["electro", "magnet", "heat", "cfd"] }, resolution: NUM, reynolds: NUM, show: { type: "string", enum: ["speed", "vort", "press"] }, ambient: NUM },
+        required: ["kind"],
+      },
+    },
+    {
+      name: "show_view",
+      description: "사용자 화면을 바꿉니다: '2d' 도면, '3d' 입체, 'sim' 시뮬레이션.",
+      input_schema: { type: "object", properties: { view: { type: "string", enum: ["2d", "3d", "sim"] } }, required: ["view"] },
+    },
+    {
+      name: "export_file",
+      description: "파일을 만들어 사용자 기기에 내려받게 합니다. format: pdf|dxf|svg|stl|json. pdf는 paper(A4|A3|A2|A1), orientation(landscape|portrait), mono(흑백).",
+      input_schema: {
+        type: "object",
+        properties: { format: { type: "string", enum: ["pdf", "dxf", "svg", "stl", "json"] }, paper: { type: "string", enum: ["A4", "A3", "A2", "A1"] }, orientation: { type: "string", enum: ["landscape", "portrait"] }, mono: { type: "boolean" } },
+        required: ["format"],
+      },
+    },
+  ];
+
+  // AI 입력 → 앱 도형 (base가 있으면 그 위에 덮어씀, null은 그 값 지우기)
+  function fromAi(src, base) {
+    const e = Object.assign({}, base || {});
+    Object.keys(src).forEach(function (k) {
+      if (k === "id") return;
+      if (src[k] === null) delete e[k];
+      else e[k] = src[k];
+    });
+    return CAD.normalize(e);
+  }
+
+  // 앱 도형 → AI에게 보여 줄 모양 (소수점 정리)
+  function toAi(e) {
+    const o = Object.assign({}, e);
+    Object.keys(o).forEach(function (k) { if (typeof o[k] === "number") o[k] = Math.round(o[k] * 1000) / 1000; });
+    if (o.pts) o.pts = o.pts.map(function (p) { return [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]; });
+    return o;
+  }
+
+  function img(dataUrl) {
+    return { type: "image", source: { type: "base64", media_type: "image/png", data: dataUrl.split(",")[1] } };
+  }
+
+  function idsToEntities(ids) {
+    const list = (ids || []).map(CAD.byId).filter(Boolean);
+    if (!list.length) throw new Error("해당 id의 도형이 없음: " + JSON.stringify(ids));
+    return list;
+  }
+
+  // ---------- 도구 실행 ----------
+  function runTool(name, input) {
+    input = input || {};
+    switch (name) {
+      case "get_drawing": {
+        const ex = CAD.extents();
+        return JSON.stringify({
+          name: S.doc.name, units: "mm", currentLayer: S.doc.current,
+          layers: S.doc.layers, extents: ex && ex.map(function (v) { return Math.round(v * 1000) / 1000; }),
+          selection: Array.from(S.selection),
+          entities: S.doc.entities.map(toAi),
+        });
+      }
+      case "look": {
+        let url;
+        if (input.view === "3d") { CAD.showView("3d"); url = CAD.snapshot3d(); }
+        else if (input.view === "sim") url = CAD.simJob() ? CAD.simSnapshot() : null;
+        else url = CAD.snapshotPng();
+        if (!url) return "그림을 만들 수 없어요 (" + (input.view || "2d") + ")";
+        return [{ type: "text", text: input.view === "sim" ? "마지막 시뮬레이션 결과" : "도면 그림 (어두운 배경, 격자, 모서리에 좌표 범위 표시)" }, img(url)];
+      }
+      case "add_entities": {
+        if (!Array.isArray(input.entities)) throw new Error("entities 배열이 필요");
+        const ids = [], errors = [];
+        input.entities.forEach(function (src, k) {
+          try {
+            if (src.layer && !CAD.layerByName(src.layer)) CAD.addLayer(src.layer);
+            ids.push(CAD.add(fromAi(src), true).id);
+          } catch (err) { errors.push("#" + k + ": " + err.message); }
+        });
+        CAD.changed();
+        return JSON.stringify({ added: ids, errors: errors });
+      }
+      case "update_entities": {
+        const done = [], errors = [];
+        (input.updates || []).forEach(function (u) {
+          const e = CAD.byId(u.id);
+          if (!e) { errors.push("id " + u.id + " 없음"); return; }
+          try {
+            if (u.layer && !CAD.layerByName(u.layer)) CAD.addLayer(u.layer);
+            const n = fromAi(u, e);
+            const id = e.id;
+            Object.keys(e).forEach(function (k) { delete e[k]; });
+            Object.assign(e, n, { id: id });
+            done.push(id);
+          } catch (err) { errors.push("id " + u.id + ": " + err.message); }
+        });
+        CAD.changed();
+        return JSON.stringify({ updated: done, errors: errors });
+      }
+      case "delete_entities":
+        CAD.remove(input.ids || []);
+        return JSON.stringify({ deleted: input.ids || [] });
+      case "transform_entities": {
+        const list = idsToEntities(input.ids);
+        const n = Number;
+        let made = [];
+        if (input.op === "move") CAD.move(list, n(input.dx) || 0, n(input.dy) || 0);
+        else if (input.op === "copy") {
+          const count = Math.max(1, Math.min(200, Math.round(n(input.count) || 1)));
+          for (let c = 1; c <= count; c++) {
+            const copies = list.map(CAD.clone);
+            CAD.move(copies, (n(input.dx) || 0) * c, (n(input.dy) || 0) * c);
+            copies.forEach(function (e) { S.doc.entities.push(e); made.push(e.id); });
+          }
+        } else if (input.op === "rotate") CAD.rotate(list, n(input.cx) || 0, n(input.cy) || 0, n(input.angle) || 0);
+        else if (input.op === "scale") {
+          if (!(n(input.factor) > 0)) throw new Error("factor는 0보다 커야 함");
+          CAD.scaleBy(list, n(input.cx) || 0, n(input.cy) || 0, n(input.factor));
+        } else if (input.op === "mirror") {
+          const copies = list.map(CAD.clone);
+          CAD.mirror(copies, n(input.x1) || 0, n(input.y1) || 0, n(input.x2) || 0, n(input.y2) || 1);
+          copies.forEach(function (e) { S.doc.entities.push(e); made.push(e.id); });
+        } else throw new Error("모르는 op: " + input.op);
+        CAD.changed();
+        return JSON.stringify({ ok: true, newIds: made });
+      }
+      case "set_layer": {
+        const l = CAD.addLayer(input.name, input.color);
+        if (input.hidden !== undefined) l.hidden = Boolean(input.hidden);
+        if (input.current) S.doc.current = l.name;
+        CAD.changed();
+        return JSON.stringify(l);
+      }
+      case "clear_drawing":
+        S.doc.entities = [];
+        S.selection.clear();
+        CAD.changed();
+        return "모두 지웠어요";
+      case "set_drawing_name":
+        S.doc.name = String(input.name || "도면");
+        CAD.changed();
+        return "이름: " + S.doc.name;
+      case "run_simulation": {
+        CAD.showView("sim");
+        CAD.setSimForm && CAD.setSimForm(input);
+        const text = CAD.simRunToEnd({ kind: input.kind, res: input.resolution, re: input.reynolds, show: input.show, ambient: input.ambient }, 5000);
+        return [{ type: "text", text: text }, img(CAD.simSnapshot())];
+      }
+      case "show_view":
+        CAD.showView(input.view);
+        return "화면: " + input.view;
+      case "export_file": {
+        const f = input.format;
+        if (f === "pdf") { const r = CAD.exportPdf({ paper: input.paper, orientation: input.orientation, mono: input.mono }); return "PDF를 내려받게 했어요 (축척 " + r.label + ")"; }
+        if (f === "dxf") CAD.exportDxf();
+        else if (f === "svg") CAD.exportSvg(input.mono);
+        else if (f === "stl") CAD.exportStl();
+        else if (f === "json") CAD.exportJson();
+        return f.toUpperCase() + " 파일을 내려받게 했어요";
+      }
+    }
+    throw new Error("모르는 도구: " + name);
+  }
+
+  // ---------- 대화 ----------
+  function loadSdk() {
+    if (!sdkPromise) sdkPromise = import(SDK_URL).then(function (m) { return m.default || m.Anthropic; }).catch(function (e) { sdkPromise = null; throw e; });
+    return sdkPromise;
+  }
+
+  function apiKey() { return localStorage.getItem(KEY_STORE) || ""; }
+  function model() { return localStorage.getItem(MODEL_STORE) || "claude-opus-5-5"; }
+
+  function addBubble(role, text, extra) {
+    const box = document.getElementById("ai-log");
+    const div = document.createElement("div");
+    div.className = "ai-msg " + role;
+    if (extra && extra.image) {
+      const im = document.createElement("img");
+      im.src = extra.image;
+      div.appendChild(im);
+    }
+    const p = document.createElement("div");
+    p.textContent = text;
+    div.appendChild(p);
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+    if (role !== "tool") saveLog();
+    return div;
+  }
+
+  function saveLog() {
+    const box = document.getElementById("ai-log");
+    const items = Array.from(box.querySelectorAll(".ai-msg.user, .ai-msg.assistant")).slice(-40).map(function (d) {
+      return { role: d.classList.contains("user") ? "user" : "assistant", text: d.lastChild.textContent };
+    });
+    try { localStorage.setItem(LOG_STORE, JSON.stringify(items)); } catch (e) {}
+  }
+
+  const TOOL_LABEL = {
+    get_drawing: "도면 읽는 중", look: "그림 확인", add_entities: "도형 추가", update_entities: "도형 수정", delete_entities: "도형 삭제",
+    transform_entities: "도형 변형", set_layer: "층 설정", clear_drawing: "도면 비우기", set_drawing_name: "이름 정하기",
+    run_simulation: "시뮬레이션", show_view: "화면 전환", export_file: "파일 만들기",
+  };
+
+  async function send(text) {
+    if (busy) return;
+    text = String(text || "").trim();
+    if (!text && !pendingImage) return;
+    if (!apiKey()) { openSettings(true); return; }
+    busy = true;
+    setBusy(true);
+    const content = [];
+    if (pendingImage) content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: pendingImage.split(",")[1] } });
+    content.push({ type: "text", text: text || "이 그림을 보고 도면으로 그려 줘." });
+    addBubble("user", text || "(사진)", pendingImage ? { image: pendingImage } : null);
+    pendingImage = null;
+    updateAttach();
+    messages.push({ role: "user", content: content });
+    CAD.checkpoint(); // 이번 답변 전체를 되돌리기 한 번으로
+    const thinking = addBubble("tool", "생각하는 중…");
+    let Anthropic;
+    try {
+      Anthropic = await loadSdk();
+      const client = new Anthropic({ apiKey: apiKey(), dangerouslyAllowBrowser: true });
+      for (let turn = 0; turn < MAX_TURNS; turn++) {
+        const response = await client.beta.messages.create({
+          model: model(),
+          max_tokens: 16000,
+          system: SYSTEM,
+          tools: TOOLS,
+          messages: messages,
+          output_config: { effort: "medium" },
+          betas: ["server-side-fallback-2026-07-01"],
+          fallbacks: "default",
+        });
+        messages.push({ role: "assistant", content: response.content });
+        response.content.forEach(function (b) {
+          if (b.type === "text" && b.text.trim()) addBubble("assistant", b.text.trim());
+        });
+        if (response.stop_reason === "refusal") {
+          addBubble("tool", "이 요청은 처리할 수 없다고 응답했어요. 표현을 바꿔 다시 물어봐 주세요.");
+          messages.pop();
+          break;
+        }
+        if (response.stop_reason === "max_tokens") { addBubble("tool", "답이 너무 길어 중간에 끊겼어요. '계속'이라고 보내 주세요."); break; }
+        if (response.stop_reason === "pause_turn") continue;
+        if (response.stop_reason !== "tool_use") break;
+        const results = [];
+        response.content.forEach(function (b) {
+          if (b.type !== "tool_use") return;
+          thinking.lastChild.textContent = (TOOL_LABEL[b.name] || b.name) + "…";
+          let out, isError = false;
+          try { out = runTool(b.name, b.input); }
+          catch (err) { out = "오류: " + err.message; isError = true; }
+          results.push({ type: "tool_result", tool_use_id: b.id, content: out, is_error: isError || undefined });
+          addBubble("tool", "🔧 " + (TOOL_LABEL[b.name] || b.name) + (isError ? " — " + out : ""));
+        });
+        messages.push({ role: "user", content: results });
+        if (turn === MAX_TURNS - 1) addBubble("tool", "작업이 길어져 여기서 멈췄어요. '계속'이라고 보내면 이어서 해요.");
+      }
+    } catch (err) {
+      // 실패한 사용자 메시지는 대화에서 빼서 다시 보낼 수 있게
+      while (messages.length && messages[messages.length - 1].role === "user" && messages[messages.length - 1].content.some(function (c) { return c.type === "text"; })) messages.pop();
+      fixDangling();
+      addBubble("tool", errorText(err, Anthropic));
+    } finally {
+      thinking.remove();
+      busy = false;
+      setBusy(false);
+    }
+  }
+
+  // 도구 호출만 있고 결과가 없는 상태로 끝나면 대화가 깨지므로 정리
+  function fixDangling() {
+    const last = messages[messages.length - 1];
+    if (last && last.role === "assistant" && last.content.some(function (b) { return b.type === "tool_use"; })) messages.pop();
+  }
+
+  function errorText(err, A) {
+    if (A && A.AuthenticationError && err instanceof A.AuthenticationError) return "API 키가 맞지 않아요. ⚙에서 키를 다시 넣어 주세요.";
+    if (A && A.PermissionDeniedError && err instanceof A.PermissionDeniedError) return "이 키로는 이 모델을 쓸 수 없어요. ⚙에서 모델을 바꿔 보세요.";
+    if (A && A.RateLimitError && err instanceof A.RateLimitError) return "요청이 너무 많아요. 잠시 뒤 다시 보내 주세요.";
+    if (A && A.APIConnectionError && err instanceof A.APIConnectionError) return "인터넷 연결을 확인해 주세요.";
+    if (A && A.APIError && err instanceof A.APIError) return "AI 서버 오류 (" + (err.status || "?") + "): " + (err.message || "");
+    if (!A) return "AI 모듈을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.";
+    return "오류: " + (err && err.message ? err.message : String(err));
+  }
+
+  function setBusy(on) {
+    const b = document.getElementById("ai-send");
+    if (b) { b.disabled = on; b.textContent = on ? "…" : "보내기"; }
+  }
+
+  // ---------- 사진 붙이기 (손 스케치 → 도면) ----------
+  function attachImage(file) {
+    const reader = new FileReader();
+    reader.onload = function () {
+      const im = new Image();
+      im.onload = function () {
+        const k = Math.min(1, 1568 / Math.max(im.width, im.height));
+        const cv = document.createElement("canvas");
+        cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
+        cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
+        pendingImage = cv.toDataURL("image/jpeg", 0.85);
+        updateAttach();
+      };
+      im.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  }
+  function updateAttach() {
+    const el = document.getElementById("ai-attach-preview");
+    if (!el) return;
+    el.hidden = !pendingImage;
+    if (pendingImage) el.querySelector("img").src = pendingImage;
+  }
+
+  // ---------- 설정 ----------
+  function openSettings(force) {
+    const box = document.getElementById("ai-settings");
+    box.hidden = force ? false : !box.hidden;
+    document.getElementById("ai-key").value = apiKey();
+    document.getElementById("ai-model").value = model();
+  }
+
+  function init() {
+    try {
+      const old = JSON.parse(localStorage.getItem(LOG_STORE) || "[]");
+      old.forEach(function (m) { addBubble(m.role, m.text); });
+      if (old.length) addBubble("tool", "— 지난 대화 기록 (AI는 이전 대화를 기억하지 않지만 도면은 읽을 수 있어요) —");
+    } catch (e) {}
+    if (!apiKey()) addBubble("assistant", "안녕하세요! 같이 도면을 그려요. 먼저 ⚙ 버튼에서 Anthropic API 키를 넣어 주세요. 예: \"가로 200 세로 120 철판에 모서리에서 15mm 떨어진 지름 10 구멍 4개 그려 줘\"");
+    document.getElementById("ai-form").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      const input = document.getElementById("ai-input");
+      const t = input.value;
+      input.value = "";
+      send(t);
+    });
+    document.getElementById("ai-input").addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); document.getElementById("ai-form").requestSubmit(); }
+    });
+    document.getElementById("ai-gear").addEventListener("click", function () { openSettings(false); });
+    document.getElementById("ai-save-key").addEventListener("click", function () {
+      const k = document.getElementById("ai-key").value.trim();
+      if (k) localStorage.setItem(KEY_STORE, k); else localStorage.removeItem(KEY_STORE);
+      localStorage.setItem(MODEL_STORE, document.getElementById("ai-model").value);
+      document.getElementById("ai-settings").hidden = true;
+      addBubble("tool", k ? "저장했어요. 이제 말을 걸어 보세요." : "키를 지웠어요.");
+    });
+    document.getElementById("ai-new").addEventListener("click", function () {
+      messages = [];
+      document.getElementById("ai-log").innerHTML = "";
+      localStorage.removeItem(LOG_STORE);
+      addBubble("tool", "새 대화를 시작해요.");
+    });
+    document.getElementById("ai-file").addEventListener("change", function (ev) {
+      if (ev.target.files[0]) attachImage(ev.target.files[0]);
+      ev.target.value = "";
+    });
+    document.getElementById("ai-attach-clear").addEventListener("click", function () { pendingImage = null; updateAttach(); });
+    document.querySelectorAll("[data-ai-suggest]").forEach(function (b) {
+      b.addEventListener("click", function () { send(b.textContent); });
+    });
+  }
+
+  Object.assign(CAD, { initAi: init, aiSend: send, aiRunTool: runTool, aiTools: TOOLS });
+})();

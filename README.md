@@ -268,3 +268,15 @@ backup.js     데이터 백업 (내보내기/불러오기)
 - main에 올릴 때마다 GitHub Actions(`test` 작업)가 자동으로 실행
 - 외부 시세는 `tests/mocks.cjs`의 가짜 응답을 씀. `tests/fixtures/`에는 공개 시세와 지어낸 카드 내역만 (개인 정보 없음)
 
+
+## 웹 CAD (`cad/`)
+같은 저장소의 별도 앱. 주소: https://286y8wb8d2-cell.github.io/Go/cad/ (홈 화면에 따로 추가)
+- **도면(2D):** 선·폴리선·사각형·원·호·글자·치수, 이동·복사·회전·크기·대칭·간격 띄우기·거리 재기, 층(레이어), 점 잡기·격자·직교, 되돌리기.
+  오토캐드처럼 명령줄 사용 (L, C, REC, @100,0, @80<30 …).
+- **AI 설계 도우미:** Claude와 대화하며 같이 그림 (도형 추가·수정·시뮬레이션·내보내기를 AI가 직접 실행, 손 스케치 사진도 가능).
+  Anthropic API 키가 필요하고 이 기기에만 저장됨 (`cad-api-key`).
+- **3D:** 닫힌 도형에 높이 → 입체 (안쪽 원은 구멍), 열린 선 + 높이 → 벽. STL 내보내기.
+- **해석(2D 근사):** 정전기장(전압), 자기장(전류), 열전도(온도), 유체 CFD(격자 볼츠만, 항력·양력계수).
+- **파일:** PDF(A4~A1, 표준 축척 자동, 표제란), DXF(오토캐드·LibreCAD·FreeCAD), SVG, STL, 도면 JSON. DXF 불러오기.
+- 파일: `cad/core.js`(데이터·도형 계산) `view2d.js`(화면·도구·명령줄) `export.js`(PDF·DXF·SVG) `view3d.js`(three.js) `sim.js`(해석) `ai.js`(Claude) `app.js`(화면 연결)
+- 고치면 `cad/index.html`의 `?v=N`과 `data-version`을 올림. 테스트는 `tests/run.cjs`의 `testCad`.

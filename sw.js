@@ -5,7 +5,7 @@
 // - ?v=숫자가 붙은 파일은 버전마다 이름이 달라서 저장해 둔 것을 그대로 씀 (빠름)
 // - 시세 예비 데이터(raw.githubusercontent.com의 JSON)는 인터넷이 되면 새로, 안 되면 마지막 것
 // - 거래소 실시간 시세 같은 다른 주소는 건드리지 않음
-// - 같은 저장소의 운동 앱(workout/)은 자기 서비스 워커가 따로 있어서 건드리지 않음
+// - 같은 저장소의 운동 앱(workout/)과 CAD 앱(cad/)은 건드리지 않음
 // 등록: common.js (sw.js?v=앱 버전 → 버전이 바뀌면 새로 설치되고 지난 저장분은 지움)
 // =============================================
 
@@ -81,8 +81,8 @@ self.addEventListener("fetch", function (event) {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
 
-  // 운동 앱은 건드리지 않음
-  if (url.origin === self.location.origin && url.pathname.indexOf("/workout/") !== -1) return;
+  // 운동 앱·CAD 앱은 건드리지 않음
+  if (url.origin === self.location.origin && (url.pathname.indexOf("/workout/") !== -1 || url.pathname.indexOf("/cad/") !== -1)) return;
 
   // ① 화면: 인터넷 먼저 → 안 되면 저장해 둔 것
   if (request.mode === "navigate") {

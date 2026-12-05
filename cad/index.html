@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ko" data-version="1">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>웹 CAD</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <meta name="theme-color" content="#16171b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="웹 CAD">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <!-- ?v=숫자: 파일을 고칠 때마다 올림 (휴대폰 캐시 때문) -->
+  <link rel="stylesheet" href="cad.css?v=1">
+</head>
+<body>
+  <header class="top">
+    <button type="button" id="btn-menu" class="icon" aria-label="파일 메뉴">☰</button>
+    <div class="seg" role="tablist">
+      <button type="button" data-view="2d" class="active">도면</button>
+      <button type="button" data-view="3d">3D</button>
+      <button type="button" data-view="sim">해석</button>
+    </div>
+    <button type="button" id="btn-ai" class="ai-btn">AI 설계</button>
+  </header>
+
+  <main>
+    <!-- 2D 도면 -->
+    <section id="view-2d" class="view">
+      <div class="canvas-wrap"><canvas id="cad-canvas"></canvas>
+        <div id="cad-coords" class="coords"></div>
+        <div id="cad-message" class="toast" hidden></div>
+      </div>
+      <div id="props" class="props" hidden></div>
+      <div class="cmd">
+        <div id="cad-prompt" class="prompt"></div>
+        <form id="cmd-form" class="cmd-row">
+          <input id="cmd-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="명령·좌표 (L · 100,50 · @80<30)">
+          <button type="button" id="btn-ok">확인</button>
+          <button type="button" id="btn-esc" class="ghost">취소</button>
+        </form>
+      </div>
+      <div class="toolbar">
+        <button type="button" data-tool="select">선택</button>
+        <button type="button" data-tool="line">선</button>
+        <button type="button" data-tool="pline">폴리선</button>
+        <button type="button" data-tool="rect">사각형</button>
+        <button type="button" data-tool="circle">원</button>
+        <button type="button" data-tool="arc">호</button>
+        <button type="button" data-tool="text">글자</button>
+        <button type="button" data-tool="dim">치수</button>
+        <span class="sep"></span>
+        <button type="button" data-tool="move">이동</button>
+        <button type="button" data-tool="copy">복사</button>
+        <button type="button" data-tool="rotate">회전</button>
+        <button type="button" data-tool="scale">크기</button>
+        <button type="button" data-tool="mirror">대칭</button>
+        <button type="button" data-tool="offset">간격</button>
+        <button type="button" data-tool="dist">거리</button>
+        <button type="button" data-act="erase">지우기</button>
+      </div>
+      <div class="toolbar small">
+        <button type="button" data-act="undo">↶ 되돌리기</button>
+        <button type="button" data-act="redo">↷</button>
+        <button type="button" data-act="fit">전체 보기</button>
+        <button type="button" data-act="selall">모두 선택</button>
+        <span class="sep"></span>
+        <button type="button" data-opt="grid">격자</button>
+        <button type="button" data-opt="gridSnap">격자 스냅</button>
+        <button type="button" data-opt="osnap">점 잡기</button>
+        <button type="button" data-opt="ortho">직교</button>
+      </div>
+    </section>
+
+    <!-- 3D -->
+    <section id="view-3d" class="view" hidden>
+      <div id="cad-3d" class="canvas-wrap"></div>
+      <div class="toolbar small">
+        <button type="button" data-v3="fit">맞추기</button>
+        <button type="button" data-v3="iso">등각</button>
+        <button type="button" data-v3="top">위</button>
+        <button type="button" data-v3="front">앞</button>
+        <button type="button" data-v3="right">오른쪽</button>
+        <button type="button" data-act="stl">STL 저장</button>
+      </div>
+      <p class="hint">닫힌 도형(사각형·원·닫힌 폴리선)을 선택하고 <b>높이</b>를 넣으면 입체가 돼요. 높이 있는 판 안의 높이 없는 원은 구멍이 됩니다.</p>
+    </section>
+
+    <!-- 시뮬레이션 -->
+    <section id="view-sim" class="view" hidden>
+      <form id="sim-form" class="sim-form" novalidate>
+        <label>종류
+          <select name="kind">
+            <option value="electro">전기장 (정전기)</option>
+            <option value="magnet">자기장 (전류)</option>
+            <option value="heat">열전도</option>
+            <option value="cfd">유체 흐름 (CFD)</option>
+          </select>
+        </label>
+        <label>해상도
+          <select name="res">
+            <option value="5000">빠름</option>
+            <option value="12000" selected>보통</option>
+            <option value="30000">정밀</option>
+          </select>
+        </label>
+        <label class="only-cfd">레이놀즈수 <input name="re" type="number" value="100" min="1"></label>
+        <label class="only-cfd">표시
+          <select name="show">
+            <option value="speed">속도</option>
+            <option value="vort">소용돌이</option>
+            <option value="press">압력</option>
+          </select>
+        </label>
+        <label class="only-heat">주변 온도 <input name="ambient" type="number" value="20"></label>
+        <button type="submit" id="sim-run">▶ 시작</button>
+        <button type="button" id="sim-stop" class="ghost">■ 정지</button>
+      </form>
+      <div class="canvas-wrap"><canvas id="sim-canvas"></canvas></div>
+      <p id="sim-stats" class="stats"></p>
+      <p id="sim-help" class="hint"></p>
+    </section>
+  </main>
+
+  <!-- AI 대화창 -->
+  <aside id="ai-panel" class="sheet ai" hidden>
+    <div class="sheet-head">
+      <b>AI 설계 도우미</b>
+      <span class="grow"></span>
+      <button type="button" id="ai-new" class="ghost">새 대화</button>
+      <button type="button" id="ai-gear" class="icon" aria-label="설정">⚙</button>
+      <button type="button" id="ai-close" class="icon" aria-label="닫기">✕</button>
+    </div>
+    <div id="ai-settings" class="ai-settings" hidden>
+      <label>Anthropic API 키 <input id="ai-key" type="password" autocomplete="off" placeholder="sk-ant-..."></label>
+      <label>모델
+        <select id="ai-model">
+          <option value="claude-opus-5-5">Claude Opus 5.5 (기본·추천)</option>
+          <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (더 저렴)</option>
+          <option value="claude-fable-5-2">Claude Fable 5.2 (가장 똑똑함·비쌈)</option>
+        </select>
+      </label>
+      <p class="hint">키는 이 기기(브라우저)에만 저장되고 Anthropic 서버로만 보내져요. 키는 console.anthropic.com에서 만들 수 있어요. 사용한 만큼 요금이 나옵니다.</p>
+      <button type="button" id="ai-save-key">저장</button>
+    </div>
+    <div id="ai-log" class="ai-log"></div>
+    <div class="ai-suggest">
+      <button type="button" data-ai-suggest>지금 도면을 보고 개선할 점을 알려 줘</button>
+      <button type="button" data-ai-suggest>가로 200 세로 120 철판, 모서리에서 15mm 떨어진 지름 10 구멍 4개와 치수를 그려 줘</button>
+      <button type="button" data-ai-suggest>평행판 커패시터를 그리고 전기장 시뮬레이션 해 줘</button>
+    </div>
+    <div id="ai-attach-preview" class="attach" hidden><img alt="붙인 사진"><button type="button" id="ai-attach-clear" class="icon">✕</button></div>
+    <form id="ai-form" class="ai-form">
+      <label class="icon attach-btn" aria-label="사진 붙이기">📷<input id="ai-file" type="file" accept="image/*" hidden></label>
+      <textarea id="ai-input" rows="1" placeholder="무엇을 설계할까요?"></textarea>
+      <button type="submit" id="ai-send">보내기</button>
+    </form>
+  </aside>
+
+  <!-- 파일 메뉴 -->
+  <aside id="menu" class="sheet menu" hidden>
+    <div class="sheet-head"><b>파일</b><span class="grow"></span><button type="button" class="icon" data-close="menu">✕</button></div>
+    <div class="menu-body">
+      <label class="row">도면 이름 <input id="doc-name"></label>
+      <div class="grid2">
+        <button type="button" data-file="new">새 도면</button>
+        <button type="button" data-file="open">열기 (JSON·DXF)</button>
+        <button type="button" data-file="json">도면 파일 저장</button>
+        <button type="button" data-file="dxf">DXF 내보내기</button>
+        <button type="button" data-file="svg">SVG 내보내기</button>
+        <button type="button" data-file="stl">STL 내보내기</button>
+      </div>
+      <h3>PDF 출력</h3>
+      <div class="row3">
+        <select id="pdf-paper"><option>A4</option><option>A3</option><option>A2</option><option>A1</option></select>
+        <select id="pdf-orient"><option value="landscape">가로</option><option value="portrait">세로</option></select>
+        <select id="pdf-scale"><option value="0">축척 자동</option><option value="1">1:1</option><option value="0.5">1:2</option><option value="0.2">1:5</option><option value="0.1">1:10</option><option value="0.05">1:20</option><option value="0.02">1:50</option><option value="0.01">1:100</option><option value="2">2:1</option></select>
+        <label class="chk"><input type="checkbox" id="pdf-mono"> 흑백</label>
+      </div>
+      <button type="button" data-file="pdf" class="wide">PDF 만들기</button>
+      <h3>층 (레이어)</h3>
+      <div id="layers"></div>
+      <form id="layer-form" class="row3"><input id="layer-name" placeholder="새 층 이름"><input id="layer-color" type="color" value="#2a78d6"><button type="submit">추가</button></form>
+      <h3>예제 도면</h3>
+      <div class="grid2">
+        <button type="button" data-example="plate">구멍 뚫린 판 (3D)</button>
+        <button type="button" data-example="cap">평행판 커패시터 (전기장)</button>
+        <button type="button" data-example="wire">평행 전선 (자기장)</button>
+        <button type="button" data-example="cyl">원기둥 주위 흐름 (CFD)</button>
+        <button type="button" data-example="heat">방열판 (열전도)</button>
+        <button type="button" data-example="room">방 평면도</button>
+      </div>
+      <h3>명령어</h3>
+      <p class="hint">L 선 · PL 폴리선 · REC 사각형 · C 원 · A 호 · T 글자 · DIM 치수 · M 이동 · CO 복사 · RO 회전 · SC 크기 · MI 대칭 · O 간격 · DI 거리 · E 지우기 · Z 전체 보기 · U 되돌리기<br>
+      좌표: <b>100,50</b> 절대 · <b>@100,0</b> 상대 · <b>@80&lt;30</b> 거리&lt;각도 · 숫자만 = 커서 방향으로 그 거리<br>
+      손가락 둘로 확대·이동, 컴퓨터는 휠·오른쪽 끌기.</p>
+      <p class="hint ver">웹 CAD v1 · 데이터는 이 기기에만 저장돼요</p>
+      <input id="file-open" type="file" accept=".json,.dxf,application/json" hidden>
+    </div>
+  </aside>
+
+  <script src="vendor/three.min.js?v=1"></script>
+  <script src="core.js?v=1"></script>
+  <script src="view2d.js?v=1"></script>
+  <script src="export.js?v=1"></script>
+  <script src="view3d.js?v=1"></script>
+  <script src="sim.js?v=1"></script>
+  <script src="ai.js?v=1"></script>
+  <script src="app.js?v=1"></script>
+</body>
+</html>
