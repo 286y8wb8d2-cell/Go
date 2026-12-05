@@ -228,7 +228,7 @@ function getDashHistory(month) {
 
 function renderDashReport() {
   const thisMonth = getBudgetThisMonth();
-  const choices = [thisMonth, addBudgetMonths(thisMonth, -1)];
+  const choices = [thisMonth, addBudgetMonths(thisMonth, -1), "year"];
   if (!dashReportMonth || choices.indexOf(dashReportMonth) === -1) dashReportMonth = thisMonth;
 
   dashReportChips.innerHTML = "";
@@ -236,7 +236,7 @@ function renderDashReport() {
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = "chip-btn";
-    chip.textContent = index === 0 ? "이번 달" : "지난달";
+    chip.textContent = ["이번 달", "지난달", "올해"][index];
     chip.setAttribute("aria-pressed", String(month === dashReportMonth));
     chip.addEventListener("click", function () {
       dashReportMonth = month;
@@ -245,6 +245,10 @@ function renderDashReport() {
     dashReportChips.appendChild(chip);
   });
 
+  if (dashReportMonth === "year") {
+    renderDashYear(thisMonth);
+    return;
+  }
   const month = dashReportMonth;
   const prevMonth = addBudgetMonths(month, -1);
   const isThisMonth = month === thisMonth;
@@ -305,6 +309,11 @@ function renderDashReport() {
     dashReportHeadline.textContent = rows.length > 0 ? "자산 기록이 두 달 이상 쌓이면 순자산 변화를 알려 드려요." : "자산·가계부·카드 내역을 넣으면 매달 리포트가 만들어져요.";
   }
 
+  renderDashReportRows(rows);
+}
+
+// 리포트 줄 그리기 (월간·올해 같이 씀)
+function renderDashReportRows(rows) {
   dashReportList.innerHTML = "";
   rows.forEach(function (row) {
     const li = document.createElement("li");
@@ -329,6 +338,75 @@ function renderDashReport() {
     li.append(name, value);
     dashReportList.appendChild(li);
   });
+}
+
+// 올해 결산: 작년 12월 기록(없으면 올해 첫 기록) 대비 + 올해 카드 지출 합계 + 갚은 원금
+function renderDashYear(thisMonth) {
+  const year = thisMonth.slice(0, 4);
+  const monthsSoFar = Number(thisMonth.slice(5));
+  const record = getDashHistory(thisMonth);
+  let base = getDashHistory(Number(year) - 1 + "-12");
+  let baseNote = "작년 12월보다";
+  if (!base) {
+    base = historyRecords
+      .filter(function (r) {
+        return r.month.slice(0, 4) === year && r.month < thisMonth;
+      })
+      .sort(function (a, b) {
+        return a.month < b.month ? -1 : 1;
+      })[0];
+    if (base) baseNote = Number(base.month.slice(5)) + "월 기록보다";
+  }
+  const rows = [];
+  const plan = getDashPlan();
+  let assetChange = null;
+  if (record && base) {
+    assetChange = record.total - base.total;
+    rows.push({ name: "총 자산", value: formatManwon(record.total), change: assetChange, note: baseNote });
+    if (record.crypto > 0 || base.crypto > 0) rows.push({ name: "　비트코인", value: formatManwon(record.crypto), change: record.crypto - base.crypto, note: "" });
+    rows.push({ name: "　금융자산", value: formatManwon(record.assets), change: record.assets - base.assets, note: "" });
+  } else if (record) {
+    rows.push({ name: "총 자산", value: formatManwon(record.total), change: null, note: "올해 앞선 기록이 없어 비교는 다음 달부터" });
+  }
+  const principal = plan && plan.principal > 0 ? plan.principal * monthsSoFar : 0;
+  if (principal > 0) rows.push({ name: "갚은 대출 원금", value: formatManwon(principal), change: null, note: "계획 기준 · " + monthsSoFar + "개월" });
+
+  // 카드 지출: 올해 1월부터 이번 달까지
+  let cardTotal = 0;
+  let cardMonths = 0;
+  let bestMonth = null;
+  const byCat = {};
+  for (let m = 1; m <= monthsSoFar; m++) {
+    const ym = year + "-" + String(m).padStart(2, "0");
+    const card = getBudgetCardMonth(ym);
+    if (card.tx.length === 0) continue;
+    cardMonths++;
+    cardTotal += card.total;
+    if (!bestMonth || card.total > bestMonth.total) bestMonth = { ym: ym, total: card.total };
+    Object.keys(card.byCat).forEach(function (cat) {
+      byCat[cat] = (byCat[cat] || 0) + card.byCat[cat];
+    });
+  }
+  if (cardMonths > 0) {
+    const top = Object.keys(byCat).sort(function (a, b) {
+      return byCat[b] - byCat[a];
+    })[0];
+    rows.push({ name: "카드 지출 합계", value: formatManwon(cardTotal), change: null, note: cardMonths + "개월 내역" + (top ? " · 가장 많이: " + getBudgetCardCatInfo(top).name + " " + formatManwon(byCat[top]) : "") });
+    rows.push({ name: "　한 달 평균", value: formatManwon(Math.round(cardTotal / cardMonths)), change: null, note: "가장 많이 쓴 달: " + Number(bestMonth.ym.slice(5)) + "월 " + formatManwon(bestMonth.total) });
+  }
+
+  if (assetChange !== null) {
+    const netChange = assetChange + principal;
+    dashReportHeadline.textContent = "";
+    dashReportHeadline.append(year + "년 들어 순자산이 약 ");
+    const strong = document.createElement("strong");
+    strong.className = getProfitClass(netChange);
+    strong.textContent = (netChange >= 0 ? "+" : "") + formatManwon(netChange);
+    dashReportHeadline.append(strong, netChange >= 0 ? " 늘었어요." : " 줄었어요.");
+  } else {
+    dashReportHeadline.textContent = rows.length > 0 ? "올해 자산 기록이 두 달 이상 쌓이면 1년 변화를 알려 드려요." : "자산·가계부·카드 내역을 넣으면 올해 결산이 만들어져요.";
+  }
+  renderDashReportRows(rows);
 }
 
 function renderDashReportAll() {

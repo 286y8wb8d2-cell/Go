@@ -546,3 +546,19 @@ body.wk-first .wk-tab, body.wk-first header, body.wk-first #wk-tabbar, body.wk-f
 .wk-feel-sm { margin: 14px 0 0; }
 .wk-feel-sm button { background: var(--card2); box-shadow: none; }
 .wk-feel-sm button.on { box-shadow: 0 0 0 2px var(--primary); }
+
+/* 올해 기록 (최근 26주 칸) */
+.wk-yr-grid { margin-top: 4px; }
+.wk-yr-cell { fill: color-mix(in srgb, var(--text-light) 14%, transparent); }
+.wk-yr-cell.run { fill: #eb6834; }
+.wk-yr-cell.str { fill: #2a78d6; }
+.wk-yr-cell.etc { fill: #1baf7a; }
+.wk-yr-legend { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; font-size: 0.78rem; color: var(--text-light); margin: 6px 0 4px; }
+.wk-yr-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2.5px; margin-right: -6px; background: color-mix(in srgb, var(--text-light) 14%, transparent); }
+.wk-yr-legend i.run { background: #eb6834; }
+.wk-yr-legend i.str { background: #2a78d6; }
+.wk-yr-legend i.etc { background: #1baf7a; }
+.wk-yr-stats { margin-top: 8px; }
+.wk-yr-stats { gap: 6px; margin-bottom: 0; }
+.wk-yr-stats .wk-stat { box-shadow: none; background: color-mix(in srgb, var(--text-light) 8%, transparent); padding: 8px 8px 6px; border-radius: 12px; }
+.wk-yr-stats .wk-stat b { font-size: 1.15rem; }

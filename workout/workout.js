@@ -639,6 +639,7 @@ function wkRenderSession(week) {
 function wkRenderHistory() {
   wkRenderStats();
   wkRenderMonthly();
+  wkRenderYear();
   wkRenderRunLog();
   const ul = document.getElementById("wk-history");
   ul.innerHTML = "";
@@ -1124,6 +1125,74 @@ function wkRenderMonthly() {
     <table class="wk-mon-table"><thead><tr><th></th><th>지난달</th><th>이번 달</th></tr></thead><tbody>
     ${row("운동한 날", cur.days, prev.days, "일")}${row("러닝", cur.runs, prev.runs, "회")}${row("근력", cur.strength, prev.strength, "회")}${row("달린 거리", cur.km, prev.km, "km")}
     </tbody></table>`;
+}
+
+// ---------- 기록 탭: 올해 기록 (최근 26주 칸 + 올해 합계) ----------
+function wkYmd(d) {
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function wkRenderYear() {
+  const card = document.getElementById("wk-year");
+  if (!card) return;
+  const log = wkState.log || {};
+  const year = String(wkNow.getFullYear());
+  const days = Object.keys(log).filter((k) => k.slice(0, 4) === year).sort();
+  card.hidden = days.length === 0;
+  if (!days.length) return;
+  const runs = days.filter((k) => WK_MON_RUN.indexOf(log[k]) >= 0).length;
+  const strength = days.filter((k) => WK_MON_STR.indexOf(log[k]) >= 0).length;
+  const km = Math.round(wkKmList().filter((r) => r.d.slice(0, 4) === year).reduce((a, r) => a + r.km, 0) * 10) / 10;
+  // 가장 오래 이어서 운동한 날 수
+  let best = 0;
+  let run = 0;
+  let prev = null;
+  days.forEach((k) => {
+    const t = new Date(k + "T00:00:00").getTime();
+    run = prev !== null && Math.round((t - prev) / 86400000) === 1 ? run + 1 : 1;
+    best = Math.max(best, run);
+    prev = t;
+  });
+  // 가장 많이 운동한 달
+  const byMonth = {};
+  days.forEach((k) => (byMonth[k.slice(5, 7)] = (byMonth[k.slice(5, 7)] || 0) + 1));
+  const topM = Object.keys(byMonth).sort((a, b) => byMonth[b] - byMonth[a] || (a < b ? -1 : 1))[0];
+  // 최근 26주 칸 (월요일 시작, 열 = 주, 행 = 요일)
+  const WEEKS = 26;
+  const cell = 11;
+  const gap = 2;
+  const left = 16;
+  const topPad = 14;
+  const today = new Date(wkNow.getFullYear(), wkNow.getMonth(), wkNow.getDate());
+  const mon = new Date(today);
+  mon.setDate(today.getDate() - ((today.getDay() + 6) % 7) - (WEEKS - 1) * 7);
+  let rects = "";
+  let labels = "";
+  let lastMonth = -1;
+  for (let w = 0; w < WEEKS; w++) {
+    for (let d = 0; d < 7; d++) {
+      const day = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + w * 7 + d);
+      if (day > today) continue;
+      const key = wkYmd(day);
+      const type = log[key];
+      const cls = !type ? "" : WK_MON_RUN.indexOf(type) >= 0 ? " run" : WK_MON_STR.indexOf(type) >= 0 ? " str" : " etc";
+      rects += `<rect x="${left + w * (cell + gap)}" y="${topPad + d * (cell + gap)}" width="${cell}" height="${cell}" rx="2.5" class="wk-yr-cell${cls}"><title>${Number(key.slice(5, 7))}/${Number(key.slice(8))}${type ? " 운동함" : ""}</title></rect>`;
+      if (d === 0 && day.getMonth() !== lastMonth) {
+        lastMonth = day.getMonth();
+        if (w < WEEKS - 1) labels += `<text x="${left + w * (cell + gap)}" y="10" class="wk-chart-ax">${day.getMonth() + 1}월</text>`;
+      }
+    }
+  }
+  ["월", "", "수", "", "금", "", "일"].forEach((n, d) => {
+    if (n) labels += `<text x="0" y="${topPad + d * (cell + gap) + 9}" class="wk-chart-ax">${n}</text>`;
+  });
+  const W = left + WEEKS * (cell + gap);
+  const H = topPad + 7 * (cell + gap);
+  const stat = (v, u, name) => `<div class="wk-stat"><b>${v}<small>${u}</small></b><span>${name}</span></div>`;
+  card.innerHTML = `<h2>${year}년 기록</h2>
+    <p class="wk-mon-head">올해 <b>${days.length}일</b> 운동했어요.${topM ? ` 가장 많이 한 달은 <b>${Number(topM)}월</b>(${byMonth[topM]}일).` : ""}</p>
+    <svg class="wk-chart wk-yr-grid" viewBox="0 0 ${W} ${H}" role="img" aria-label="최근 26주 운동한 날">${labels}${rects}</svg>
+    <p class="wk-yr-legend"><i class="wk-yr-cell run"></i>러닝 <i class="wk-yr-cell str"></i>근력 <i class="wk-yr-cell etc"></i>기타 <i class="wk-yr-cell"></i>쉼</p>
+    <div class="wk-stats wk-yr-stats">${stat(runs, "회", "러닝")}${stat(strength, "회", "근력")}${stat(km, "km", "달린 거리")}${stat(best, "일", "최장 연속")}</div>`;
 }
 
 function wkRenderRunLog() {

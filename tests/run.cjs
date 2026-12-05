@@ -116,6 +116,9 @@ async function testHome(browser) {
   check("홈: 곧 오는 만기 알림", todos.some((t) => /마이너스 만기/.test(t)), todos.join(" / "));
   const report = await page.textContent("#dash-report-headline");
   check("홈: 월간 리포트 요약", /순자산이 약/.test(report), report);
+  await page.click('#dash-report-chips button:has-text("올해")');
+  const yearHead = await page.textContent("#dash-report-headline");
+  check("홈: 올해 결산 요약", /년 들어 순자산이 약/.test(yearHead), yearHead);
   check("홈: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
   await page.context().close();
 }
@@ -285,6 +288,12 @@ async function testWorkoutMonthly(browser) {
   check("운동 월간 리포트: 막대 6개", (await page.$$("#wk-monthly .wk-mon-bar")).length === 6);
   const rows = await page.$$eval("#wk-monthly tbody tr", (r) => r.map((x) => x.textContent));
   check("운동 월간 리포트: 지난달 6일·이번 달 1일", /6일/.test(rows[0]) && /1일/.test(rows[0]), rows.join(" / "));
+  const yr = await page.$("#wk-year");
+  check("운동 올해 기록: 보임", yr && !(await yr.evaluate((e) => e.hidden)));
+  const expectYear = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("workout-state")).log).filter((k) => k.slice(0, 4) === String(new Date().getFullYear())).length);
+  const yrHead = await page.textContent("#wk-year .wk-mon-head");
+  check("운동 올해 기록: 올해 운동한 날 수", yrHead.indexOf("올해 " + expectYear + "일") >= 0, yrHead);
+  check("운동 올해 기록: 칸에 러닝·근력 색", (await page.$$("#wk-year rect.run")).length > 0 && (await page.$$("#wk-year rect.str")).length > 0);
   check("운동 월간 리포트: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
   await page.context().close();
 }
