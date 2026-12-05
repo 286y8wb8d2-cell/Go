@@ -508,6 +508,13 @@ body.wk-first .wk-tab, body.wk-first header, body.wk-first #wk-tabbar, body.wk-f
 .wk-ics-row .wk-note { margin: 2px 0 0; }
 .wk-ics-time { flex: none; display: flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 600; color: var(--text-light); }
 .wk-ics-time .wk-input { width: 96px; padding: 8px; }
+#wk-ics .wk-note .wk-link-sm { padding: 0; font-size: inherit; }
+.wk-al-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 0.5px solid var(--line, rgba(127,127,127,.2)); }
+.wk-al-row:last-of-type { border-bottom: 0; }
+.wk-al-row .wk-input { width: 136px; padding: 8px; text-align: center; }
+.wk-al-all span { font-size: 0.85rem; font-weight: 600; color: var(--text-light); }
+#wk-alarm .wk-primary { margin-top: 14px; }
+#wk-alarm .wk-primary:disabled { opacity: .4; }
 
 /* 기록 탭 숫자 요약 */
 .wk-stats { display: flex; gap: 8px; margin-bottom: 14px; }

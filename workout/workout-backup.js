@@ -131,6 +131,7 @@ function wkBkMerge(cur, inc) {
   out.firstWeek = minOf(out.firstWeek, inc.firstWeek);
   out.calStart = minOf(out.calStart, inc.calStart);
   if (!out.lastChoice && inc.lastChoice) out.lastChoice = inc.lastChoice;
+  if (!out.remind && inc.remind) out.remind = inc.remind;
   return out;
 }
 

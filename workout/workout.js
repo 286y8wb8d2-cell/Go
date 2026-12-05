@@ -877,36 +877,86 @@ function wkToast(msg) {
   wkToastId = setTimeout(() => el.classList.remove("show"), 3200);
 }
 
-// ---------- 캘린더에 넣기 (.ics) ----------
-// 이번 주 남은 운동을 아이폰 캘린더 일정으로 (10분 전 알림) — 웹앱은 알림을 직접 못 보내서
-function wkIcs(week) {
-  const at = (wkState.remindAt || "19:00").split(":").map(Number);
+// ---------- 캘린더에 넣기 (.ics) · 운동 알림 ----------
+// 웹앱은 꺼져 있을 때 알림을 직접 못 보내서, 아이폰 캘린더 일정의 알림으로 울리게 함
+// wkState.remind = { at: "19:00", before: 10, times: { "0": "07:00", "2": "19:00" } }  (times에 있는 요일만 알림)
+const WK_AL_BYDAY = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
+const WK_AL_BEFORE = [[0, "정시"], [10, "10분 전"], [30, "30분 전"], [60, "1시간 전"]];
+function wkAlGet() {
+  const r = wkState.remind;
+  if (r && r.times) return r;
+  const at = wkState.remindAt || "19:00";
+  const times = {};
+  const week = wkState.weeks[wkWeekKey];
+  if (week) week.slots.forEach((s) => (times[s.day] = at));
+  else if (wkState.profile && Array.isArray(wkState.profile.days)) wkState.profile.days.forEach((on, i) => on && (times[i] = at));
+  return { at, before: 10, times };
+}
+function wkAlTime(d) {
+  const r = wkAlGet();
+  return r.times[d] || r.at || "19:00";
+}
+function wkIcsStamp(dt) {
   const pad = (n) => String(n).padStart(2, "0");
-  const stamp = (dt) => `${dt.getFullYear()}${pad(dt.getMonth() + 1)}${pad(dt.getDate())}T${pad(dt.getHours())}${pad(dt.getMinutes())}00`;
-  const esc = (t) => String(t).replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//daily-workout//KO", "CALSCALE:GREGORIAN"];
+  return `${dt.getFullYear()}${pad(dt.getMonth() + 1)}${pad(dt.getDate())}T${pad(dt.getHours())}${pad(dt.getMinutes())}00`;
+}
+function wkIcsEsc(t) {
+  return String(t).replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
+}
+function wkIcsAlarm(title, before) {
+  return ["BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${wkIcsEsc(title)}`, before ? `TRIGGER:-PT${before}M` : "TRIGGER:PT0M", "END:VALARM"];
+}
+function wkIcsAt(day, hhmm) {
+  const t = String(hhmm || "19:00").split(":").map(Number);
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), t[0] || 0, t[1] || 0);
+}
+const WK_ICS_HEAD = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//daily-workout//KO", "CALSCALE:GREGORIAN"];
+// 이번 주 남은 운동 (운동 내용까지 적힘)
+function wkIcs(week) {
+  const before = wkAlGet().before;
+  const lines = WK_ICS_HEAD.slice();
   let n = 0;
   week.slots.forEach((slot) => {
     if (slot.day < wkTodayIdx || week.done[slot.day]) return;
     const ses = wkSessionFor(week, slot);
     const day = wkAddDays(wkMon, slot.day);
-    const start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), at[0], at[1] || 0);
+    const start = wkIcsAt(day, wkAlTime(slot.day));
     const end = new Date(start.getTime() + ses.min * 60000);
     const rows = wkSessionRows(week, slot, ses).map((r) => (r.text ? "· " + r.name : "· " + r.ex.n + " " + r.meta));
-    lines.push("BEGIN:VEVENT", `UID:wk-${wkDateKey(day)}@daily-workout`, `DTSTAMP:${stamp(new Date())}`,
-      `DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`, `SUMMARY:${esc("💪 " + ses.title)}`,
-      `DESCRIPTION:${esc("약 " + ses.min + "분\n" + rows.join("\n"))}`,
-      "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(ses.title)}`, "TRIGGER:-PT10M", "END:VALARM", "END:VEVENT");
+    lines.push("BEGIN:VEVENT", `UID:wk-${wkDateKey(day)}@daily-workout`, `DTSTAMP:${wkIcsStamp(new Date())}`,
+      `DTSTART:${wkIcsStamp(start)}`, `DTEND:${wkIcsStamp(end)}`, `SUMMARY:${wkIcsEsc("💪 " + ses.title)}`,
+      `DESCRIPTION:${wkIcsEsc("약 " + ses.min + "분\n" + rows.join("\n"))}`, ...wkIcsAlarm(ses.title, before), "END:VEVENT");
     n++;
   });
   lines.push("END:VCALENDAR");
   return { text: lines.join("\r\n"), count: n };
 }
-function wkExportIcs() {
-  const week = wkState.weeks[wkWeekKey];
-  if (!week) return;
-  const ics = wkIcs(week);
-  if (!ics.count) return wkToast("이번 주에 남은 운동이 없어요");
+// 매주 반복 알림: 한 번 넣으면 계속 울림 (요일마다 시간 따로)
+function wkAlIcs() {
+  const r = wkAlGet();
+  const url = location.origin + location.pathname;
+  const lines = WK_ICS_HEAD.slice();
+  const days = Object.keys(r.times).map(Number).sort();
+  days.forEach((d) => {
+    const start = wkIcsAt(wkAddDays(wkMon, d), r.times[d] || r.at);
+    lines.push("BEGIN:VEVENT", `UID:wk-repeat-${d}@daily-workout`, `DTSTAMP:${wkIcsStamp(new Date())}`,
+      `DTSTART:${wkIcsStamp(start)}`, `DTEND:${wkIcsStamp(new Date(start.getTime() + 30 * 60000))}`,
+      `RRULE:FREQ=WEEKLY;BYDAY=${WK_AL_BYDAY[d]}`, `SUMMARY:${wkIcsEsc("💪 운동할 시간")}`,
+      `DESCRIPTION:${wkIcsEsc("오늘 운동은 앱에서 확인하세요\n" + url)}`, `URL:${url}`, ...wkIcsAlarm("운동할 시간이에요 💪", r.before), "END:VEVENT");
+  });
+  lines.push("END:VCALENDAR");
+  return { text: lines.join("\r\n"), count: days.length };
+}
+// 시험 알림: 2분 뒤 한 번
+function wkAlTestIcs() {
+  const start = new Date(Date.now() + 2 * 60000);
+  start.setSeconds(0, 0);
+  const lines = WK_ICS_HEAD.concat(["BEGIN:VEVENT", `UID:wk-test-${start.getTime()}@daily-workout`, `DTSTAMP:${wkIcsStamp(new Date())}`,
+    `DTSTART:${wkIcsStamp(start)}`, `DTEND:${wkIcsStamp(new Date(start.getTime() + 5 * 60000))}`,
+    `SUMMARY:${wkIcsEsc("🔔 운동 알림 시험")}`, ...wkIcsAlarm("알림이 잘 와요! 이 일정은 지워도 돼요", 0), "END:VEVENT", "END:VCALENDAR"]);
+  return { text: lines.join("\r\n"), count: 1 };
+}
+function wkIcsOpen(ics, file, msg) {
   const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   if (ios) {
     // 아이폰: 캘린더 파일을 바로 열면 "모두 추가" 화면이 뜸
@@ -916,24 +966,83 @@ function wkExportIcs() {
   const url = URL.createObjectURL(new Blob([ics.text], { type: "text/calendar" }));
   const a = document.createElement("a");
   a.href = url;
-  a.download = "workout-" + wkWeekKey + ".ics";
+  a.download = file;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
-  wkToast(`운동 ${ics.count}개를 캘린더 파일로 내보냈어요`);
+  wkToast(msg);
+}
+function wkExportIcs() {
+  const week = wkState.weeks[wkWeekKey];
+  if (!week) return;
+  const ics = wkIcs(week);
+  if (!ics.count) return wkToast("이번 주에 남은 운동이 없어요");
+  wkIcsOpen(ics, "workout-" + wkWeekKey + ".ics", `운동 ${ics.count}개를 캘린더 파일로 내보냈어요`);
 }
 function wkRenderIcsCard() {
   const box = document.getElementById("wk-ics");
   if (!box) return;
-  box.innerHTML = `<div class="wk-ics-row"><div><b>📅 캘린더에 넣기</b><p class="wk-note">남은 운동을 캘린더 일정으로 넣고 10분 전에 알려 줘요</p></div>
-    <label class="wk-ics-time">시간 <input type="time" class="wk-input" id="wk-remind-at" value="${wkState.remindAt || "19:00"}"></label></div>
+  box.innerHTML = `<b>📅 이번 주 운동 캘린더에 넣기</b>
+    <p class="wk-note">남은 운동을 내용까지 적어서 일정으로 넣어요. 요일별 시간·매주 반복 알림은 <button type="button" class="wk-link-sm" id="wk-ics-more">설정 → ⏰ 운동 알림</button></p>
     <button type="button" class="wk-ghost" id="wk-ics-btn">이번 주 운동 캘린더에 넣기</button>`;
-  document.getElementById("wk-remind-at").addEventListener("change", (e) => {
-    wkState.remindAt = e.target.value || "19:00";
-    wkSave();
-  });
   document.getElementById("wk-ics-btn").addEventListener("click", wkExportIcs);
+  document.getElementById("wk-ics-more").addEventListener("click", () => {
+    wkSetTab("more");
+    setTimeout(() => document.getElementById("wk-alarm").scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  });
+}
+function wkAlSave(r) {
+  wkState.remind = r;
+  wkState.remindAt = r.at;
+  wkSave();
+  wkRenderAlarm();
+}
+function wkRenderAlarm() {
+  const box = document.getElementById("wk-alarm");
+  if (!box) return;
+  const r = JSON.parse(JSON.stringify(wkAlGet()));
+  const days = Object.keys(r.times).map(Number).sort();
+  box.innerHTML = `<h2>⏰ 운동 알림</h2>
+    <p class="wk-note">정한 요일·시간에 아이폰 캘린더가 알림을 보내 줘요. (웹앱은 꺼져 있을 때 직접 알림을 못 보내서 캘린더를 써요)</p>
+    <h3>알림 받을 요일</h3>
+    <div class="wk-chips wk-chips-days">${WK_DAY_NAMES.map((n, i) => `<button type="button" class="wk-chip${r.times[i] ? " on" : ""}" data-al-day="${i}">${n}</button>`).join("")}</div>
+    <h3>시간</h3>
+    ${days.length ? `<div class="wk-al-row wk-al-all"><span>한꺼번에</span><input type="time" class="wk-input" id="wk-al-all" value="${r.at}"></div>
+    ${days.map((d) => `<div class="wk-al-row"><b>${WK_DAY_NAMES[d]}요일</b><input type="time" class="wk-input" data-al-time="${d}" value="${r.times[d]}"></div>`).join("")}`
+      : `<p class="wk-note">위에서 요일을 골라 주세요.</p>`}
+    <h3>미리 알림</h3>
+    <div class="wk-chips">${WK_AL_BEFORE.map(([v, t]) => `<button type="button" class="wk-chip${r.before === v ? " on" : ""}" data-al-before="${v}">${t}</button>`).join("")}</div>
+    <button type="button" class="wk-primary" id="wk-al-add"${days.length ? "" : " disabled"}>매주 반복 알림 캘린더에 넣기</button>
+    <p class="wk-note">한 번만 넣으면 매주 계속 울려요. 요일·시간을 바꾸면 캘린더에서 예전 "💪 운동할 시간" 일정을 지우고 다시 넣어 주세요.</p>
+    <button type="button" class="wk-ghost" id="wk-al-test">🔔 2분 뒤 시험 알림 넣기</button>`;
+  box.querySelectorAll("[data-al-day]").forEach((b) => b.addEventListener("click", () => {
+    const d = b.dataset.alDay;
+    if (r.times[d]) delete r.times[d];
+    else r.times[d] = r.at;
+    wkAlSave(r);
+  }));
+  const all = document.getElementById("wk-al-all");
+  if (all) all.addEventListener("change", () => {
+    r.at = all.value || "19:00";
+    Object.keys(r.times).forEach((d) => (r.times[d] = r.at));
+    wkAlSave(r);
+  });
+  box.querySelectorAll("[data-al-time]").forEach((inp) => inp.addEventListener("change", () => {
+    r.times[inp.dataset.alTime] = inp.value || r.at;
+    wkAlSave(r);
+  }));
+  box.querySelectorAll("[data-al-before]").forEach((b) => b.addEventListener("click", () => {
+    r.before = Number(b.dataset.alBefore);
+    wkAlSave(r);
+  }));
+  document.getElementById("wk-al-add").addEventListener("click", () => {
+    wkState.remind = r;
+    wkSave();
+    const ics = wkAlIcs();
+    if (ics.count) wkIcsOpen(ics, "workout-alarm.ics", `매주 ${ics.count}개 요일 알림을 캘린더 파일로 내보냈어요`);
+  });
+  document.getElementById("wk-al-test").addEventListener("click", () => wkIcsOpen(wkAlTestIcs(), "workout-test.ics", "2분 뒤 시험 알림을 캘린더 파일로 내보냈어요"));
 }
 
 // ---------- 기록 탭: 숫자 요약 · 러닝 ----------
@@ -1678,6 +1787,7 @@ function wkRender() {
   wkRenderCal();
   wkRenderHistory();
   wkRenderSettings();
+  wkRenderAlarm();
   wkApplyTab();
 }
 
