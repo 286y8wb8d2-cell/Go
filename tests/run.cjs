@@ -28,7 +28,7 @@ const SAMPLE = {
     { id: "a3", name: "비상금", kind: "cash", quantity: 1, avgPrice: 3000000, currentPrice: 3000000, dividendPerShare: 0, memo: "" },
   ],
   "household-crypto": [{ id: "c1", name: "비트코인", symbol: "BTC", quantity: 0.2, avgPrice: 100000000, currentPrice: 110000000, place: "", memo: "" }],
-  "household-history": [{ month: "2026-09", assets: 4000000, crypto: 20000000, total: 24000000 }],
+  "household-history": [{ month: addMonthsText(-1), assets: 4000000, crypto: 20000000, total: 24000000 }],
   "household-budget": {
     salary: 3000000, goal: 100000000, inflation: 2.5, horizon: 2030,
     scenarios: { low: 150000, base: 230000, high: 500000 },
