@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-version="5">
+<html lang="ko" data-version="6">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="웹 CAD">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <!-- ?v=숫자: 파일을 고칠 때마다 올림 (휴대폰 캐시 때문) -->
-  <link rel="stylesheet" href="cad.css?v=5">
+  <link rel="stylesheet" href="cad.css?v=6">
 </head>
 <body>
   <header class="top">
@@ -98,7 +98,7 @@
         <button type="button" data-file="step">STEP 저장</button>
         <button type="button" data-file="stl">STL</button>
       </div>
-      <p class="hint">닫힌 도형(사각형·원·닫힌 폴리선)을 선택하고 <b>높이</b>를 넣으면 입체가 돼요. 높이 있는 판 안의 높이 없는 원은 구멍이 됩니다.</p>
+      <p class="hint">도형을 <b>손가락으로 톡</b>(마우스는 클릭) 눌러 고르면 아래 칸에서 <b>두께</b>를 넣어 입체로 만들고, 전류·전압·재질도 넣을 수 있어요. 드래그는 돌리기. 두께 있는 판 안의 두께 없는 원은 구멍이 됩니다.</p>
     </section>
 
     <!-- 시뮬레이션 -->
@@ -279,20 +279,20 @@
       <p class="hint">L 선 · PL 폴리선 · REC 사각형 · C 원 · A 호 · T 글자 · DIM 치수 · DDI Ø치수 · M 이동 · CO 복사 · RO 회전 · SC 크기 · MI 대칭 · O 간격 · F 모깎기(P=모든 꼭짓점) · J 합치기 · DI 거리 · E 지우기 · Z 전체 보기 · U 되돌리기<br>
       좌표: <b>100,50</b> 절대 · <b>@100,0</b> 상대 · <b>@80&lt;30</b> 거리&lt;각도 · 숫자만 = 커서 방향으로 그 거리<br>
       손가락 둘로 확대·이동, 컴퓨터는 휠·오른쪽 끌기.</p>
-      <p class="hint ver">웹 CAD v5 · 데이터는 이 기기에만 저장돼요</p>
+      <p class="hint ver">웹 CAD v6 · 데이터는 이 기기에만 저장돼요</p>
       <input id="file-open" type="file" accept=".json,.dxf,application/json" hidden>
     </div>
   </aside>
 
-  <script src="vendor/three.min.js?v=5"></script>
-  <script src="core.js?v=5"></script>
-  <script src="view2d.js?v=5"></script>
-  <script src="export.js?v=5"></script>
-  <script src="view3d.js?v=5"></script>
-  <script src="step.js?v=5"></script>
-  <script src="sim.js?v=5"></script>
-  <script src="cfd3d.js?v=5"></script>
-  <script src="ai.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="vendor/three.min.js?v=6"></script>
+  <script src="core.js?v=6"></script>
+  <script src="view2d.js?v=6"></script>
+  <script src="export.js?v=6"></script>
+  <script src="view3d.js?v=6"></script>
+  <script src="step.js?v=6"></script>
+  <script src="sim.js?v=6"></script>
+  <script src="cfd3d.js?v=6"></script>
+  <script src="ai.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

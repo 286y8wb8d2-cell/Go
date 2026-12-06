@@ -12,6 +12,10 @@
     currentView = name;
     ["2d", "3d", "sim"].forEach(function (v) { $("view-" + v).hidden = v !== name; });
     document.querySelectorAll("[data-view]").forEach(function (b) { b.classList.toggle("active", b.dataset.view === name); });
+    // 속성 창은 도면·3D 화면 둘 다에서 씀 (보이는 화면 안으로 옮김)
+    const props = $("props");
+    if (name === "2d") $("view-2d").insertBefore(props, $("view-2d").querySelector(".cmd"));
+    if (name === "3d") $("view-3d").insertBefore(props, $("view-3d").querySelector(".toolbar"));
     if (name === "2d") CAD.resize2d();
     if (name === "3d") CAD.show3d();
     if (name === "sim") { CAD.simResize(); updateSimForm(); }
@@ -21,10 +25,10 @@
   // ---------- 속성 창 (선택한 도형) ----------
   const TYPE_NAME = { line: "선", rect: "사각형", circle: "원", arc: "호", polyline: "폴리선", text: "글자", dim: "치수", dimdia: "지름 치수", dimrad: "반지름 치수" };
   const PROPS = [
-    ["height", "높이", "3D"], ["z", "바닥", "3D"], ["v", "전압 V", "전기"], ["i", "전류 A", "자기"], ["t", "온도 °C", "열"],
+    ["height", "두께(높이) mm", "3D"], ["z", "바닥 z mm", "3D"], ["v", "전압 V", "전기"], ["i", "전류 A", "자기"], ["t", "온도 °C", "열"],
     ["p", "발열 W", "열"], ["eps", "비유전율 ε", "재질"], ["k", "열전도 W/mK", "재질"], ["mu", "비투자율 μ", "재질"],
   ];
-  let propsOpen = false;
+  let propsOpen = true;
 
   function renderProps() {
     const box = $("props");
@@ -295,10 +299,10 @@
     heat: "도형에 <b>온도</b>를 넣으면 그 온도로 고정되고, <b>발열</b>[W]을 넣으면 열이 나요. <b>재질</b>(열전도율 k)을 주면 그 재질로 계산하고, 재질 없는 곳은 '바깥 매질'(기본 공기). 색은 온도, 화살표는 열이 흐르는 방향(정상 상태).",
     cfd: "왼쪽에서 바람이 불어요. 보이는 도형이 모두 장애물(속성의 '유체 장애물' 해제 가능). 레이놀즈수가 크면(≈100 이상) 뒤쪽에 소용돌이가 생겨요.",
     space3d: {
-      electro: "<br><b>3D 입체:</b> 도형의 높이·바닥(z)대로 입체 공간에서 계산해요(높이 없는 도형은 얇은 판). 아래 막대로 단면 위치를 옮겨 보고, 전체 결과는 VTK로 저장해 ParaView에서 보세요.",
-      heat: "<br><b>3D 입체:</b> 높이·바닥(z)대로 입체로 계산해요. 발열은 도형 부피 전체에 고르게 나눠요. 아래 막대로 단면을 옮겨 보고, 전체 결과는 VTK로 저장하세요.",
-      magnet: "<br><b>3D 입체:</b> 높이 <b>없는</b> 닫힌 도형(원·사각형·폴리선)은 <b>코일 한 바퀴</b>예요 — 그린 방향(원은 반시계)으로 전류가 흘러요. 높이 <b>있는</b> 도형에 전류를 주면 세로로 긴 도선, 재질(μ)을 주면 철심이 돼요. 색은 |B|, 화살표는 단면 안의 B 방향.",
-      cfd: "<br><b>3D 입체:</b> <b>높이 있는</b> 도형이 장애물이에요. '바닥 있음'이면 바닥에 붙은 건물·차처럼, 끄면 공중에 뜬 물체처럼 계산해요. 칸 수가 정해져 있어 시간이 좀 걸려요(데스크탑 권장). 결과는 VTK로 저장해 ParaView에서 보세요.",
+      electro: "<br><b>3D 입체:</b> 도형의 두께·바닥(z)대로 입체 공간에서 계산해요(두께 없는 도형은 얇은 판). 아래 막대로 단면 위치를 옮겨 보고, 전체 결과는 VTK로 저장해 ParaView에서 보세요.",
+      heat: "<br><b>3D 입체:</b> 두께·바닥(z)대로 입체로 계산해요. 발열은 도형 부피 전체에 고르게 나눠요. 아래 막대로 단면을 옮겨 보고, 전체 결과는 VTK로 저장하세요.",
+      magnet: "<br><b>3D 입체:</b> 두께 <b>없는</b> 닫힌 도형(원·사각형·폴리선)은 <b>코일 한 바퀴</b>예요 — 그린 방향(원은 반시계)으로 전류가 흘러요. 두께 <b>있는</b> 도형에 전류를 주면 세로로 긴 도선, 재질(μ)을 주면 철심이 돼요. 색은 |B|, 화살표는 단면 안의 B 방향.",
+      cfd: "<br><b>3D 입체:</b> <b>두께 있는</b> 도형이 장애물이에요. '바닥 있음'이면 바닥에 붙은 건물·차처럼, 끄면 공중에 뜬 물체처럼 계산해요. 칸 수가 정해져 있어 시간이 좀 걸려요(데스크탑 권장). 결과는 VTK로 저장해 ParaView에서 보세요.",
     },
   };
   function updateSimForm() {
@@ -388,7 +392,7 @@
     else if (a === "json") CAD.exportJson();
     else if (a === "dxf") CAD.exportDxf({ with3d: $("dxf-3d").checked });
     else if (a === "step") { const r = CAD.exportStep(); if (r.solids) CAD.message("STEP 저장: 솔리드 " + r.solids + "개" + (r.skipped.length ? " (못 만든 것 " + r.skipped.length + "개)" : "")); }
-    else if (a === "obj") { const r = CAD.makeObj(); if (!r.triangles) CAD.message("입체가 없어요. 닫힌 도형에 높이를 넣어 주세요"); else CAD.download(CAD.safeName() + ".obj", r.text, "model/obj"); }
+    else if (a === "obj") { const r = CAD.makeObj(); if (!r.triangles) CAD.message("입체가 없어요. 닫힌 도형에 두께를 넣어 주세요"); else CAD.download(CAD.safeName() + ".obj", r.text, "model/obj"); }
     else if (a === "svg") CAD.exportSvg($("pdf-mono").checked);
     else if (a === "stl") CAD.exportStl();
     else if (a === "pdf") {

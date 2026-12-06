@@ -30,11 +30,14 @@
     bindInput(renderer.domElement);
     document.addEventListener("cad-changed", function () { built = false; if (isShown()) rebuild(); });
     window.addEventListener("resize", resize);
+    // 아래 속성 창이 생기거나 없어져 3D 칸 크기가 바뀌어도 맞춤
+    if (window.ResizeObserver) new ResizeObserver(function () { resize(); }).observe(host);
   }
 
   function isShown() { return host && !host.closest("[hidden]"); }
 
-  function color(e) { return new THREE.Color(CAD.layerColor(e)); }
+  // 고른 도형은 노란색으로
+  function color(e) { return new THREE.Color(S.selection.has(e.id) ? "#ffd84d" : CAD.layerColor(e)); }
 
   function shapeFrom(e) {
     const pts = CAD.outline(e, 64);
@@ -98,6 +101,7 @@
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: color(e), side: THREE.DoubleSide, roughness: 0.7 }));
       m.userData.layer = e.layer;
       m.userData.wall = true;
+      m.userData.id = e.id;
       root.add(m);
     });
     // 나머지는 바닥에 선으로
@@ -108,7 +112,9 @@
       pts = CAD.outline(e, 64);
       if (CAD.isClosed(e)) pts = pts.concat([pts[0]]);
       const g = new THREE.BufferGeometry().setFromPoints(pts.map(function (p) { return new THREE.Vector3(p[0], p[1], e.z || 0); }));
-      root.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: color(e) })));
+      const ln = new THREE.Line(g, new THREE.LineBasicMaterial({ color: color(e) }));
+      ln.userData.id = e.id;
+      root.add(ln);
     });
     // 바닥 격자
     const ex = CAD.extents(list) || [-100, -100, 100, 100];
@@ -164,13 +170,25 @@
   function bindInput(el) {
     const pts = new Map();
     let last = null;
-    el.addEventListener("pointerdown", function (ev) { el.setPointerCapture(ev.pointerId); pts.set(ev.pointerId, [ev.clientX, ev.clientY]); last = null; });
-    el.addEventListener("pointerup", function (ev) { pts.delete(ev.pointerId); last = null; });
+    let tap = null; // 손가락 하나로 살짝 누르면(거의 안 움직이면) 도형 고르기
+    el.addEventListener("pointerdown", function (ev) {
+      el.setPointerCapture(ev.pointerId);
+      pts.set(ev.pointerId, [ev.clientX, ev.clientY]);
+      last = null;
+      tap = pts.size === 1 ? { x: ev.clientX, y: ev.clientY, t: Date.now(), add: ev.shiftKey } : null;
+    });
+    el.addEventListener("pointerup", function (ev) {
+      pts.delete(ev.pointerId);
+      last = null;
+      if (tap && Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) < 6 && Date.now() - tap.t < 600) pickAt(ev.clientX, ev.clientY, tap.add);
+      tap = null;
+    });
     el.addEventListener("pointercancel", function (ev) { pts.delete(ev.pointerId); last = null; });
     el.addEventListener("pointermove", function (ev) {
       if (!pts.has(ev.pointerId)) return;
       const prev = pts.get(ev.pointerId);
       pts.set(ev.pointerId, [ev.clientX, ev.clientY]);
+      if (tap && Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) < 6) return; // 고르기인지 돌리기인지 아직 모름
       if (pts.size === 1 && !(ev.buttons & 6)) {
         cam.theta -= (ev.clientX - prev[0]) * 0.008;
         cam.phi = Math.max(0.05, Math.min(Math.PI - 0.05, cam.phi - (ev.clientY - prev[1]) * 0.008));
@@ -190,6 +208,24 @@
     });
     el.addEventListener("wheel", function (ev) { ev.preventDefault(); cam.dist *= Math.exp(ev.deltaY * 0.0015); render(); }, { passive: false });
     el.addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
+  }
+
+  // 화면의 한 점에 있는 도형 고르기 (입체·벽·바닥의 선)
+  function pickAt(x, y, add) {
+    const r = renderer.domElement.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.params.Line.threshold = cam.dist * 0.012;
+    ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+    const hits = ray.intersectObjects(root.children.filter(function (o) { return o.userData.id; }), false);
+    // 입체 면을 먼저, 없으면 가장 가까운 선
+    const hit = hits.find(function (h) { return h.object.isMesh; }) || hits[0];
+    if (!add) S.selection.clear();
+    if (hit) {
+      const id = hit.object.userData.id;
+      if (add && S.selection.has(id)) S.selection.delete(id); else S.selection.add(id);
+    }
+    CAD.changed();
+    return hit ? hit.object.userData.id : null;
   }
 
   function pan(dx, dy) {
@@ -278,6 +314,7 @@
   Object.assign(CAD, {
     init3d: init,
     show3d: show,
+    pick3d: pickAt,
     fit3d: fit,
     setView3d: setView,
     makeStl: makeStl,

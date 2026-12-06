@@ -505,6 +505,29 @@ async function testCad(browser) {
   await page.selectOption('#props [data-prop="mat"]', "steel");
   const matE = await page.evaluate(() => ({ e: CAD.byId(1), m: CAD.MATERIALS.steel }));
   check("CAD: 재질 고르면 비투자율·열전도·유전율 채움", matE.e.mat === "steel" && matE.e.mu === matE.m.mu && matE.e.k === matE.m.k && matE.e.eps === matE.m.eps, JSON.stringify(matE));
+  // 3D 화면에서 도형을 눌러 고르고 두께 넣기
+  await page.evaluate(() => {
+    const d = CAD.newDoc();
+    d.entities = [Object.assign(CAD.normalize({ type: "rect", x: 0, y: 0, w: 60, h: 40 }), { id: 1 })];
+    d.nextId = 2;
+    CAD.replaceDoc(d);
+    CAD.state.selection.clear();
+  });
+  await page.click('[data-view="3d"]');
+  await page.waitForTimeout(300);
+  const tapAt = await page.evaluate(() => {
+    const r = document.querySelector("#cad-3d canvas").getBoundingClientRect();
+    for (let y = r.top + 10; y < r.bottom; y += 8) for (let x = r.left + 10; x < r.right; x += 8) {
+      if (CAD.pick3d(x, y, false) === 1) { CAD.state.selection.clear(); CAD.changed(); return [x, y]; }
+    }
+    return null;
+  });
+  if (tapAt) await page.mouse.click(tapAt[0], tapAt[1]);
+  await page.waitForTimeout(200);
+  const in3d = await page.evaluate(() => Boolean(document.querySelector("#view-3d #props")) && CAD.state.selection.has(1));
+  if (in3d) { await page.fill('#props [data-prop="height"]', "10"); await page.press('#props [data-prop="height"]', "Enter"); }
+  const h3 = await page.evaluate(() => CAD.byId(1).height);
+  check("CAD: 3D 화면에서 도형 눌러 고르고 두께 넣기", tapAt && in3d && h3 === 10, JSON.stringify({ tapAt, in3d, h3 }));
   // 해석 화면: 3D는 네 종류 모두, 유체 3D면 '바닥 있음'
   await page.click('[data-view="sim"]');
   await page.selectOption("#sim-form [name=kind]", "cfd");
