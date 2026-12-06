@@ -6,7 +6,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; overscroll-behavior: none; }
-body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; -webkit-user-select: none; user-select: none; }
+body { display: flex; flex-direction: column; height: 100dvh; padding-top: var(--safe-t); box-sizing: border-box; overflow: hidden; -webkit-user-select: none; user-select: none; }
 input, textarea, select, button { font: inherit; color: inherit; }
 input, textarea, select { -webkit-user-select: text; user-select: text; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-width: 0; }
 button { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; white-space: nowrap; }
@@ -16,7 +16,7 @@ button.icon, .icon { background: transparent; border: none; font-size: 18px; pad
 button:disabled { opacity: 0.5; }
 [hidden] { display: none !important; }
 
-.top { display: flex; align-items: center; gap: 8px; padding: calc(6px + var(--safe-t)) 8px 6px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.top { display: flex; align-items: center; gap: 8px; padding: 6px 8px calc(6px + var(--safe-b)); background: var(--panel); border-top: 1px solid var(--line); }
 .seg { display: flex; flex: 1; background: var(--bg); border-radius: 9px; padding: 2px; }
 .seg button { flex: 1; border: none; background: transparent; padding: 6px 4px; border-radius: 7px; }
 .seg button.active { background: var(--panel2); font-weight: 600; }
@@ -29,7 +29,7 @@ main { flex: 1; display: flex; min-height: 0; position: relative; }
 .canvas-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #cad-3d canvas { touch-action: none; }
 .coords { position: absolute; left: 8px; bottom: 6px; font-size: 11px; color: var(--sub); pointer-events: none; font-variant-numeric: tabular-nums; }
-.toast { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); max-width: 92%; background: #000c; border: 1px solid var(--line); padding: 8px 12px; border-radius: 10px; font-size: 13px; pointer-events: none; text-align: center; }
+.toast { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); max-width: 92%; background: #000c; border: 1px solid var(--line); padding: 8px 12px; border-radius: 10px; font-size: 13px; pointer-events: none; text-align: center; white-space: pre-line; }
 
 .props { background: var(--panel); border-top: 1px solid var(--line); padding: 4px 8px; max-height: 40vh; overflow: auto; }
 .props-head { width: 100%; text-align: left; background: transparent; border: none; padding: 4px 0; color: #ffd84d; display: flex; justify-content: space-between; white-space: normal; }
@@ -48,8 +48,7 @@ main { flex: 1; display: flex; min-height: 0; position: relative; }
 
 .toolbar { display: flex; gap: 5px; overflow-x: auto; padding: 5px 8px; background: var(--panel); scrollbar-width: none; }
 .toolbar::-webkit-scrollbar { display: none; }
-.toolbar.small { padding-bottom: calc(5px + var(--safe-b)); border-top: 1px solid #ffffff08; }
-#view-2d .toolbar.small { padding-bottom: calc(5px + var(--safe-b)); }
+.toolbar.small { border-top: 1px solid #ffffff08; }
 .toolbar button { flex: none; padding: 7px 11px; }
 .toolbar.small button { padding: 5px 9px; font-size: 13px; }
 .toolbar button.active { background: var(--accent); border-color: var(--accent); }
@@ -154,3 +153,13 @@ body.ai-open main { margin-bottom: 58dvh; }
 .snap-pop label { display: flex; align-items: center; gap: 4px; }
 .snap-pop label.wide { grid-column: 1 / -1; }
 @media (max-width: 520px) { .snap-pop { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* 도구 줄은 위, 화면 바꾸기(도면·3D·해석)는 아래 */
+.toolbar.tools { border-bottom: 1px solid var(--line); }
+#view-3d > .toolbar.small { border-top: 0; border-bottom: 1px solid #ffffff08; }
+/* 단축키 표 */
+.keys table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.keys td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.keys td:first-child { white-space: nowrap; color: var(--sub); }
+.keys code, .keys kbd { background: #ffffff14; border-radius: 4px; padding: 1px 5px; font-size: 12px; margin: 1px; display: inline-block; }
+.keys p { font-size: 13px; line-height: 1.6; margin: 4px 0; }

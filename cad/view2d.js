@@ -9,7 +9,7 @@
 (function () {
   const S = CAD.state;
   const view = { cx: 0, cy: 0, scale: 2 }; // scale = 화면 픽셀 / mm
-  const opts = { grid: true, gridSnap: false, osnap: true, ortho: false, polar: false, polarStep: 15, textSize: 10,
+  const opts = { dyn: true, grid: true, gridSnap: false, osnap: true, ortho: false, polar: false, polarStep: 15, textSize: 10,
     // 점 잡기 종류: 끝점·중간점·중심·사분점·교차점·수직·접점·근처
     snaps: { end: true, mid: true, center: true, quad: true, int: true, perp: true, tan: true, near: false } };
   try { Object.assign(opts.snaps, JSON.parse(localStorage.getItem("cad-snaps") || "{}")); } catch (e) {}
@@ -91,6 +91,13 @@
       c.beginPath(); c.moveTo(o0[0], o0[1]); c.lineTo(o0[0] + 40, o0[1]); c.stroke();
       c.strokeStyle = "rgba(27,175,122,0.7)";
       c.beginPath(); c.moveTo(o0[0], o0[1]); c.lineTo(o0[0], o0[1] - 40); c.stroke();
+    }
+    // 도면 한계(LIMITS): 용지 테두리처럼 점선
+    if (o.limits && S.doc.limits && !S.doc.limitsHidden) {
+      const L = S.doc.limits, a = tS(L[0], L[1]), b = tS(L[2], L[3]);
+      c.strokeStyle = "rgba(127,196,255,0.55)"; c.lineWidth = 1; c.setLineDash([6, 4]);
+      c.strokeRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+      c.setLineDash([]);
     }
     const sel = o.selection || new Set();
     (o.entities || S.doc.entities).forEach(function (e) {
@@ -274,7 +281,7 @@
   function drawNow() {
     if (!canvas) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    renderTo(ctx, W, H, view, { grid: opts.grid, selection: S.selection });
+    renderTo(ctx, W, H, view, { grid: opts.grid, limits: true, selection: S.selection });
     drawGrips();
     if (gripDrag && gripDrag.preview) {
       try { drawEntity(ctx, gripDrag.preview, toScreen, view.scale, "#7fc4ff", false, {}); } catch (err) {}
@@ -322,7 +329,7 @@
       }
       // 동적 입력: 커서 옆에 길이·각도
       const lp = lastPoint();
-      if (lp && !cursor.track) {
+      if (lp && !cursor.track && opts.dyn) {
         const L = Math.hypot(cursor.x - lp[0], cursor.y - lp[1]), A = (Math.atan2(cursor.y - lp[1], cursor.x - lp[0]) * 180) / Math.PI;
         const t = CAD.fmt(L) + " < " + CAD.fmt(A) + "°";
         ctx.font = "12px sans-serif";
@@ -953,6 +960,7 @@
     const def = TOOLS[name] || TOOLS.select;
     tool = def.start();
     if (tool.name === "select") tool.picking = false;
+    else if (!def.noRepeat) lastCmd = tool.name;
     if (tool.pending) { tool.pending = false; tool.picking = true; if (def.afterPick(tool)) return; }
     setPrompt(tool.prompt);
     document.querySelectorAll("[data-tool]").forEach(function (b) {
@@ -960,7 +968,14 @@
     });
     draw();
   }
+  let lastCmd = null;
   function endTool() { setTool("select"); }
+  // 빈 Enter/Space: 아무 명령도 없으면 마지막 명령 다시 (오토캐드와 같음)
+  function repeatOrConfirm() {
+    if (tool && tool.name === "select" && !tool.picking && lastCmd && TOOLS[lastCmd]) { setTool(lastCmd); return; }
+    confirm();
+  }
+  CAD.repeatOrConfirm = repeatOrConfirm;
   CAD.setTool = setTool;
   CAD.currentTool = function () { return tool; };
 
@@ -977,7 +992,7 @@
       setPrompt(tool.prompt);
       return;
     }
-    if (def.finish) def.finish(tool);
+    if (def.finish && def.finish(tool) === "keep") { setPrompt(tool.prompt); draw(); return; }
     if (tool.name !== "select") endTool();
   }
   function cancel() {
@@ -1002,7 +1017,7 @@
 
   function runInput(raw) {
     const s = String(raw).trim();
-    if (!s) { confirm(); return; }
+    if (!s) { repeatOrConfirm(); return; }
     const up = s.toUpperCase();
     // 도구가 쓰는 글자(C=닫기 등)를 명령어보다 먼저
     if (tool && tool.name !== "select" && !tool.picking && TOOLS[tool.name].keyword && TOOLS[tool.name].keyword(tool, up)) { setPrompt(tool.prompt); draw(); return; }
@@ -1012,7 +1027,7 @@
       if ((def.alias || []).indexOf(up) >= 0 || def.label === s) { setTool(name); return; }
     }
     if (up === "E" || up === "ERASE" || up === "DEL") { eraseSelection(); return; }
-    if (up === "Z" || up === "ZE" || up === "ZOOM") { zoomExtents(); return; }
+    if (up === "ZE") { zoomExtents(); return; }
     if (up === "U" && tool && tool.pts && tool.pts.length) { tool.pts.pop(); draw(); return; }
     if (up === "U" || up === "UNDO") { CAD.undo(); return; }
     if (up === "REDO") { CAD.redo(); return; }

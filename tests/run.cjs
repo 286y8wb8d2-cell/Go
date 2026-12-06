@@ -647,6 +647,31 @@ async function testCadV7(browser) {
   await page.evaluate(() => CAD.showView("3d"));
   await page.click('[data-v3="section"]');
   check("CAD v7: 3D 단면 보기 버튼", (await page.textContent('[data-v3="section"]')) === "단면 X" && (await page.isVisible("#sec-pos")));
+  // v9: 오토캐드식 LIMITS → Z → A, Space = Enter, 빈 Enter = 마지막 명령 다시, F8, Ctrl+C/V
+  await page.evaluate(() => { CAD.showView("2d"); CAD.cancel(); CAD.state.doc.entities = []; CAD.changed(); });
+  for (const c of ["limits", "0,0", "297,210", "z", "a"]) { await page.fill("#cmd-input", c); await page.press("#cmd-input", "Enter"); }
+  const lim = await page.evaluate(() => ({ L: CAD.state.doc.limits, cx: CAD.view.cx, cy: CAD.view.cy, tool: CAD.currentTool().name }));
+  check("CAD v9: LIMITS 0,0 297,210 → Z → A", JSON.stringify(lim.L) === "[0,0,297,210]" && lim.cx === 148.5 && lim.cy === 105 && lim.tool === "select", JSON.stringify(lim));
+  await page.fill("#cmd-input", "C"); await page.press("#cmd-input", " ");
+  for (const c of ["10,10", "5"]) { await page.fill("#cmd-input", c); await page.press("#cmd-input", " "); }
+  await page.evaluate(() => CAD.cancel());
+  await page.press("#cmd-input", "Enter");
+  const rep = await page.evaluate(() => CAD.currentTool().name);
+  check("CAD v9: Space = Enter, 빈 Enter = 마지막 명령(원) 다시", rep === "circle" && (await page.evaluate(() => CAD.state.doc.entities.length)) === 1, rep);
+  await page.evaluate(() => CAD.cancel());
+  const o0 = await page.evaluate(() => CAD.opts.ortho);
+  await page.press("#cmd-input", "F8");
+  check("CAD v9: F8 = 직교 켜기/끄기", (await page.evaluate(() => CAD.opts.ortho)) === !o0);
+  await page.evaluate(() => { document.activeElement.blur(); CAD.state.selection.add(CAD.state.doc.entities[0].id); });
+  await page.keyboard.press("Control+c");
+  await page.keyboard.press("Control+v");
+  await page.fill("#cmd-input", "100,100"); await page.press("#cmd-input", "Enter");
+  const pasted = await page.evaluate(() => CAD.state.doc.entities.map((e) => e.cx));
+  check("CAD v9: Ctrl+C → Ctrl+V 붙여넣기", pasted.length === 2 && pasted[1] === 105, JSON.stringify(pasted));
+  check("CAD v9: 도구 줄은 위, 화면 탭은 아래", await page.evaluate(() => document.querySelector(".toolbar.tools").getBoundingClientRect().top < 120 && document.querySelector("header.top").getBoundingClientRect().top > 700));
+  await page.fill("#cmd-input", "?"); await page.press("#cmd-input", "Enter");
+  await page.waitForTimeout(50);
+  check("CAD v9: ? = 단축키 표", await page.isVisible("#keys-sheet") && /LIMITS/.test(await page.textContent("#keys-sheet")));
   check("CAD v7: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
   await page.context().close();
 }

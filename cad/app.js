@@ -419,11 +419,12 @@
     });
     document.querySelectorAll("[data-opt]").forEach(function (b) {
       b.classList.toggle("on", Boolean(CAD.opts[b.dataset.opt]));
-      b.addEventListener("click", function () {
-        CAD.opts[b.dataset.opt] = !CAD.opts[b.dataset.opt];
-        b.classList.toggle("on", CAD.opts[b.dataset.opt]);
-        CAD.draw();
-      });
+      b.addEventListener("click", function () { toggleOpt(b.dataset.opt); });
+    });
+    $("btn-keys").addEventListener("click", function () { CAD.showKeys(); });
+    // 명령 칸에서 Space = Enter (오토캐드처럼)
+    $("cmd-input").addEventListener("keydown", function (ev) {
+      if (ev.key === " " && !ev.isComposing) { ev.preventDefault(); const v = $("cmd-input").value; $("cmd-input").value = ""; CAD.runInput(v); }
     });
     // 점 잡기 종류 고르기 (기기에 저장)
     $("btn-snaps").addEventListener("click", function () { $("snap-pop").hidden = !$("snap-pop").hidden; });
@@ -526,12 +527,25 @@
       if (!$("menu").hidden) renderLayers();
     });
 
-    // 키보드 (컴퓨터)
+    // 키보드 (컴퓨터) — 오토캐드 기본 단축키
+    const FKEYS = { F3: "osnap", F7: "grid", F8: "ortho", F9: "gridSnap", F10: "polar", F12: "dyn" };
     document.addEventListener("keydown", function (ev) {
       const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+      const inCmd = document.activeElement && document.activeElement.id === "cmd-input";
+      if (currentView === "2d" && (FKEYS[ev.key] || ev.key === "F1") && (!typing || inCmd)) {
+        ev.preventDefault();
+        if (ev.key === "F1") CAD.showKeys(); else toggleOpt(FKEYS[ev.key], true);
+        return;
+      }
       if ((ev.ctrlKey || ev.metaKey) && !typing) {
-        if (ev.key === "z") { ev.preventDefault(); if (ev.shiftKey) CAD.redo(); else CAD.undo(); }
-        if (ev.key === "y") { ev.preventDefault(); CAD.redo(); }
+        const k = ev.key.toLowerCase();
+        if (k === "z") { ev.preventDefault(); if (ev.shiftKey) CAD.redo(); else CAD.undo(); }
+        if (k === "y") { ev.preventDefault(); CAD.redo(); }
+        if (currentView !== "2d") return;
+        if (k === "a") { ev.preventDefault(); S.doc.entities.forEach(function (e) { if (CAD.layerVisible(e)) S.selection.add(e.id); }); CAD.changed(); }
+        if (k === "c") { ev.preventDefault(); CAD.copyClip(false); }
+        if (k === "x") { ev.preventDefault(); CAD.copyClip(true); }
+        if (k === "v") { ev.preventDefault(); CAD.setTool("paste"); }
         return;
       }
       if (typing) {
@@ -540,11 +554,23 @@
       }
       if (currentView !== "2d") return;
       if (ev.key === "Escape") CAD.cancel();
-      else if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); CAD.confirm(); }
+      else if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); CAD.repeatOrConfirm(); }
       else if (ev.key === "Delete" || ev.key === "Backspace") CAD.eraseSelection();
       else if (ev.key.length === 1 && !ev.altKey) { $("cmd-input").focus(); }
     });
   }
+
+  // 켜기/끄기 (버튼·F키 같이)
+  const OPT_NAMES = { osnap: "점 잡기", grid: "격자", ortho: "직교", gridSnap: "격자 스냅", polar: "극좌표 추적", dyn: "동적 입력" };
+  function toggleOpt(name, say) {
+    CAD.opts[name] = !CAD.opts[name];
+    if (name === "ortho" && CAD.opts.ortho) CAD.opts.polar = false; // 오토캐드처럼 직교와 극좌표는 하나만
+    if (name === "polar" && CAD.opts.polar) CAD.opts.ortho = false;
+    document.querySelectorAll("[data-opt]").forEach(function (b) { b.classList.toggle("on", Boolean(CAD.opts[b.dataset.opt])); });
+    if (say) CAD.message((OPT_NAMES[name] || name) + (CAD.opts[name] ? " 켬" : " 끔"));
+    CAD.draw();
+  }
+  CAD.toggleOpt = toggleOpt;
 
   function start() {
     CAD.init2d();
