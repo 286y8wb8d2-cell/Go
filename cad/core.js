@@ -273,6 +273,8 @@ window.CAD = window.CAD || {};
     aluminum: { name: "알루미늄", eps: 1, k: 205, mu: 1 },
     steel: { name: "강철(전기강판)", eps: 1, k: 45, mu: 2000 },
     ferrite: { name: "페라이트", eps: 12, k: 4, mu: 2000 },
+    graphite: { name: "흑연(Graphite)", eps: 1, k: 120, mu: 1 }, // 전기가 통함 → 도체처럼 ε 1. 열전도는 일반 인조 흑연 블록 값
+    graphite_sheet: { name: "흑연 시트(면 방향)", eps: 1, k: 1500, mu: 1 }, // 방열용 얇은 시트의 면 방향 값 (두께 방향은 훨씬 낮음)
     plastic: { name: "플라스틱(ABS)", eps: 3, k: 0.17, mu: 1 },
   };
   // 해석 값이나 재질이 있어 속을 옅게 칠할 도형

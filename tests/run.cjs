@@ -504,6 +504,7 @@ async function testCad(browser) {
   if (!(await page.$('#props [data-prop="mat"]'))) await page.click("#props-toggle");
   await page.selectOption('#props [data-prop="mat"]', "steel");
   const matE = await page.evaluate(() => ({ e: CAD.byId(1), m: CAD.MATERIALS.steel }));
+  check("CAD: 재질에 흑연(Graphite) 있음", await page.evaluate(() => CAD.MATERIALS.graphite && CAD.MATERIALS.graphite.k === 120 && !!document.querySelector('#props [data-prop="mat"] option[value="graphite"]')));
   check("CAD: 재질 고르면 비투자율·열전도·유전율 채움", matE.e.mat === "steel" && matE.e.mu === matE.m.mu && matE.e.k === matE.m.k && matE.e.eps === matE.m.eps, JSON.stringify(matE));
   // 3D 화면에서 도형을 눌러 고르고 두께 넣기
   await page.evaluate(() => {
