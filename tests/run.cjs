@@ -748,9 +748,33 @@ async function testCadFiles(browser) {
   await page.context().close();
 }
 
+async function testCadDesktop(browser) {
+  const page = await newPage(browser, { viewport: { width: 1400, height: 900 } });
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(700);
+  const side = await page.evaluate(() => { const b = document.getElementById("props").getBoundingClientRect(), c = document.getElementById("cad-canvas").getBoundingClientRect(); return { pw: b.width, right: b.left >= c.right - 2 }; });
+  check("CAD v12: 넓은 화면은 오른쪽 속성 창", side.pw >= 280 && side.right, JSON.stringify(side));
+  await page.evaluate(() => { CAD.add({ type: "line", x1: 0, y1: 0, x2: 50, y2: 0 }); CAD.add({ type: "line", x1: 0, y1: 0, x2: 0, y2: 900 }); CAD.view.scale = 50; CAD.changed(); });
+  const box = await page.locator("#cad-canvas").boundingBox();
+  await page.mouse.click(box.x + 200, box.y + 200, { button: "right" });
+  await page.waitForTimeout(200);
+  const items = await page.locator(".ctx-menu button").allTextContents();
+  check("CAD v12: 오른쪽 클릭 메뉴", items.some((t) => /전체 보기/.test(t)), items.join(","));
+  await page.keyboard.press("Escape");
+  check("CAD v12: Esc로 메뉴 닫힘", (await page.locator(".ctx-menu").count()) === 0);
+  const s0 = await page.evaluate(() => CAD.view.scale);
+  await page.mouse.move(box.x + 300, box.y + 300);
+  for (let i = 0; i < 2; i++) { await page.mouse.down({ button: "middle" }); await page.mouse.up({ button: "middle" }); }
+  await page.waitForTimeout(200);
+  const s1 = await page.evaluate(() => CAD.view.scale);
+  check("CAD v12: 휠 버튼 두 번 = 전체 보기", s1 < s0, s0 + " → " + s1);
+  check("CAD v12: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
+  await page.context().close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

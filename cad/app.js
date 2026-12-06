@@ -15,7 +15,7 @@
     // 속성 창은 도면·3D 화면 둘 다에서 씀 (보이는 화면 안으로 옮김)
     const props = $("props");
     if (name === "2d") $("view-2d").insertBefore(props, $("view-2d").querySelector(".cmd"));
-    if (name === "3d") $("view-3d").insertBefore(props, $("view-3d").querySelector(".toolbar"));
+    if (name === "3d") $("view-3d").insertBefore(props, $("view-3d").querySelector(".hint"));
     if (name === "2d") CAD.resize2d();
     if (name === "3d") CAD.show3d();
     if (name === "sim") { CAD.simResize(); updateSimForm(); }
@@ -30,11 +30,14 @@
   ];
   let propsOpen = true;
 
+  function wide() { return window.matchMedia("(min-width: 900px)").matches; }
+  window.matchMedia("(min-width: 900px)").addEventListener("change", function () { renderProps(); });
   function renderProps() {
     const box = $("props");
     const sel = CAD.selected();
-    if (!sel.length) { box.hidden = true; return; }
+    if (!sel.length) { box.innerHTML = ""; box.hidden = !wide(); return; }
     box.hidden = false;
+    const open = propsOpen || wide(); // 넓은 화면에서는 늘 펼침
     let head = "선택 " + sel.length + "개";
     if (sel.length === 1) {
       const e = sel[0];
@@ -45,8 +48,8 @@
       if (m.length) head += " 길이 " + CAD.fmt(m.length);
       if (m.area) head += " 넓이 " + CAD.fmt(m.area) + "mm²";
     }
-    let html = '<button type="button" class="props-head" id="props-toggle">' + head + ' <span>' + (propsOpen ? "▾" : "▸ 속성") + "</span></button>";
-    if (propsOpen) {
+    let html = '<button type="button" class="props-head" id="props-toggle">' + head + ' <span>' + (open ? "▾" : "▸ 속성") + "</span></button>";
+    if (open) {
       const common = function (k) {
         const vals = sel.map(function (e) { return e[k]; });
         return vals.every(function (v) { return v === vals[0]; }) && vals[0] !== undefined ? vals[0] : "";

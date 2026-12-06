@@ -298,5 +298,6 @@ backup.js     데이터 백업 (내보내기/불러오기)
   글자 회전·맞춤, 각도 치수, 솔리드, 지시선, 대칭 복사된 도형(돌출 -Z), 꺼진 층, 종이 공간 건너뜀, 단위 알림. 시험 파일은 `tests/fixtures/dxf/`.
 - **v11 데이터 안전:** 내 도면 목록(IndexedDB `web-cad`, 바뀔 때마다 저장, 이름·복제·삭제), 3분마다 저장본(도면마다 10개), 전체 백업 받기/불러오기,
   `QSAVE`(Ctrl+S)·`SAVEAS`·`OPEN`·`NEW`. DXF 열기는 새 도면으로 (`cad/files.js`).
+- **v12 컴퓨터용 화면:** 넓은 화면(900px 이상)에서 속성 창이 오른쪽에 고정, 휠 버튼 끌기 이동·두 번 누르면 전체 보기, 오른쪽 클릭 바로 가기 메뉴(반복·이동·복사·지우기·전체 보기·되돌리기).
 - 파일: `cad/core.js`(데이터·도형 계산) `view2d.js`(화면·도구·명령줄) `export.js`(PDF·DXF·SVG) `view3d.js`(three.js·STL·OBJ) `edit.js`(편집 명령) `shapes.js`(새 도형) `blocks.js`(블록·도곽) `model3d.js`(회전체·불리언) `step.js`(STEP) `sim.js`(해석) `cfd3d.js`(3D 유체) `ai.js`(Claude) `app.js`(화면 연결)
 - 고치면 `cad/index.html`의 `?v=N`과 `data-version`을 올림. 테스트는 `tests/run.cjs`의 `testCad`·`testCadV7`.

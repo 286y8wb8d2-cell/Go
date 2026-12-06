@@ -173,3 +173,23 @@ body.ai-open main { margin-bottom: 58dvh; }
 .file-row .fname span { font-size: 11px; color: var(--sub); }
 .file-row button { flex: none; padding: 5px 8px; font-size: 12px; }
 .snap-title { font-size: 12px; color: var(--sub); }
+
+/* v12: 컴퓨터용 화면 — 오른쪽 속성 창 · 우클릭 메뉴 */
+.ctx-menu { position: fixed; z-index: 60; min-width: 180px; background: #23262d; border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px #0009; display: flex; flex-direction: column; }
+.ctx-menu button { background: none; border: none; color: var(--text, #eee); text-align: left; padding: 7px 10px; border-radius: 5px; font-size: 13px; }
+.ctx-menu button:hover { background: #2f6fd633; }
+.ctx-menu hr { border: none; border-top: 1px solid var(--line); margin: 3px 0; }
+@media (min-width: 900px) {
+  #view-2d:not([hidden]), #view-3d:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) 300px; grid-auto-rows: auto; }
+  #view-2d:not([hidden]) { grid-template-rows: auto minmax(0, 1fr); }
+  #view-3d:not([hidden]) { grid-template-rows: auto auto minmax(0, 1fr); }
+  #props .props-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #view-2d > *, #view-3d > * { grid-column: 1 / -1; }
+  #view-2d > .canvas-wrap, #view-3d > .canvas-wrap { grid-column: 1; }
+  #view-2d > .canvas-wrap { grid-row: 2; }
+  #view-3d > .canvas-wrap { grid-row: 3; }
+  #props.props { display: block; grid-column: 2; overflow-y: auto; border-left: 1px solid var(--line); margin: 0; border-radius: 0; max-height: none; align-self: stretch; }
+  #view-2d > #props { grid-row: 2; }
+  #view-3d > #props { grid-row: 3; }
+  #props:empty::before { content: "도형을 고르면 속성이 여기 나와요.\A\A휠 버튼 끌기: 화면 이동\A휠 버튼 두 번: 전체 보기\A오른쪽 클릭: 바로 가기 메뉴"; white-space: pre-line; display: block; padding: 14px; color: var(--sub); font-size: 13px; line-height: 1.5; }
+}

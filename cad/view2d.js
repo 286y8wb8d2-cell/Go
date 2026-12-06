@@ -969,7 +969,8 @@
     });
     draw();
   }
-  let lastCmd = null;
+  let lastCmd = null, lastMid = 0;
+  CAD.lastCommand = function () { return lastCmd; };
   function endTool() { setTool("select"); }
   // 빈 Enter/Space: 아무 명령도 없으면 마지막 명령 다시 (오토캐드와 같음)
   function repeatOrConfirm() {
@@ -1105,7 +1106,13 @@
       draw();
       return;
     }
-    gesture = { type: panButton ? "pan" : "tap", start: xy, last: xy, moved: false, mouse: ev.pointerType === "mouse" };
+    // 휠(가운데) 버튼 두 번 = 전체 보기 (오토캐드와 같음)
+    if (ev.button === 1) {
+      const now = Date.now();
+      if (now - lastMid < 400) { lastMid = 0; zoomExtents(); return; }
+      lastMid = now;
+    }
+    gesture = { type: panButton ? "pan" : "tap", start: xy, last: xy, moved: false, mouse: ev.pointerType === "mouse", button: ev.button };
     if (!panButton) {
       cursor = resolve(xy[0], xy[1]);
       draw();
@@ -1179,6 +1186,11 @@
         Object.assign(gd.e, gd.preview, { id: id });
         CAD.changed();
       } else draw();
+      return;
+    }
+    // 오른쪽 클릭(끌지 않음) = 바로 가기 메뉴
+    if (g.type === "pan" && g.button === 2 && !g.moved) {
+      document.dispatchEvent(new CustomEvent("cad-context", { detail: { x: ev.clientX, y: ev.clientY } }));
       return;
     }
     if (g.type !== "tap") return;

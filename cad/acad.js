@@ -287,4 +287,49 @@
     el.querySelector("[data-close]").addEventListener("click", function () { el.hidden = true; });
   }
   CAD.showKeys = showKeys;
+
+  // ── 오른쪽 클릭 바로 가기 메뉴 (컴퓨터) ──
+  let ctxEl = null;
+  function closeCtx() { if (ctxEl) { ctxEl.remove(); ctxEl = null; } }
+  function showCtx(x, y) {
+    closeCtx();
+    const items = [];
+    const cur = CAD.currentTool(), last = CAD.lastCommand();
+    const busy = cur && cur.name !== "select";
+    if (busy) {
+      items.push(["확인 (Enter)", function () { CAD.confirm(); }]);
+      items.push(["취소 (Esc)", function () { CAD.cancel(); }]);
+    } else {
+      if (last && T[last]) items.push(["반복: " + (T[last].label || last), function () { CAD.setTool(last); }]);
+      if (S.selection.size) {
+        [["move", "이동"], ["copy", "복사"], ["rotate", "회전"], ["mirror", "대칭"], ["block", "블록 만들기"]].forEach(function (a) {
+          if (T[a[0]]) items.push([a[1], function () { CAD.setTool(a[0]); }]);
+        });
+        items.push(["지우기 (Del)", function () { CAD.eraseSelection(); }]);
+        items.push(["선택 해제", function () { CAD.cancel(); }]);
+      }
+    }
+    items.push(null);
+    items.push(["전체 보기 (Z A)", function () { zoomAll(); }]);
+    items.push(["이전 화면 (Z P)", function () { zoomPrev(); }]);
+    items.push(["되돌리기 (Ctrl+Z)", function () { CAD.undo(); }]);
+    items.push(["다시 하기 (Ctrl+Y)", function () { CAD.redo(); }]);
+    ctxEl = document.createElement("div");
+    ctxEl.className = "ctx-menu";
+    items.forEach(function (it) {
+      if (!it) { const hr = document.createElement("hr"); ctxEl.appendChild(hr); return; }
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = it[0];
+      b.addEventListener("click", function () { closeCtx(); it[1](); });
+      ctxEl.appendChild(b);
+    });
+    document.body.appendChild(ctxEl);
+    const w = ctxEl.offsetWidth, h = ctxEl.offsetHeight;
+    ctxEl.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + "px";
+    ctxEl.style.top = Math.max(4, Math.min(y, innerHeight - h - 4)) + "px";
+  }
+  CAD.showContextMenu = showCtx;
+  document.addEventListener("cad-context", function (ev) { showCtx(ev.detail.x, ev.detail.y); });
+  document.addEventListener("pointerdown", function (ev) { if (ctxEl && !ctxEl.contains(ev.target)) closeCtx(); }, true);
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") closeCtx(); });
 })();
