@@ -437,7 +437,7 @@ async function testCad(browser) {
   const sim = await page.evaluate(() => CAD.simRunToEnd({ kind: "electro", res: 3000 }, 3000));
   check("CAD: 전기장 시뮬레이션 수렴", /수렴/.test(sim) && /100 V/.test(sim), sim);
   const res = await page.evaluate(() => ({ vtk: CAD.simVtk(), csv: CAD.simCsv() }));
-  check("CAD: 결과 VTK (ParaView)", /^# vtk DataFile/.test(res.vtk) && /STRUCTURED_POINTS/.test(res.vtk) && /SCALARS potential/.test(res.vtk), res.vtk.slice(0, 200));
+  check("CAD: 결과 VTK (ParaView)", /^# vtk DataFile/.test(res.vtk) && /RECTILINEAR_GRID/.test(res.vtk) && /SCALARS potential/.test(res.vtk), res.vtk.slice(0, 200));
   check("CAD: 결과 CSV (엑셀)", res.csv.split("\n").length > 100 && /x_mm/.test(res.csv.slice(0, 400)), res.csv.slice(0, 300));
   // 3D 해석: 평행판 축전기 (간격 10mm, 100V) → 가운데 전기장 = 10 V/mm
   await page.click("#btn-menu");
@@ -452,6 +452,66 @@ async function testCad(browser) {
   check("CAD: 3D 단면 바꾸기", /앞에서 본 단면/.test(await page.evaluate(() => CAD.simJob().view.label)));
   const cfd = await page.evaluate(() => { CAD.showView("sim"); return CAD.simRunToEnd({ kind: "cfd", res: 3000, re: 80 }, 1500); });
   check("CAD: 유체 시뮬레이션", /레이놀즈수/.test(cfd) && !/불안정/.test(cfd), cfd);
+  // v5: 재질·발열·3D 자기장·3D 유체
+  const v5 = await page.evaluate(() => {
+    function load(ents) {
+      const d = CAD.newDoc();
+      d.entities = ents.map((e, i) => Object.assign(CAD.normalize(e), { id: i + 1 }));
+      d.nextId = ents.length + 1;
+      CAD.replaceDoc(d);
+    }
+    CAD.showView("sim");
+    // 2D 직렬 유전체: 아래 절반 ε=4, 위 절반 공기, 100V → 경계(y=5)의 전압 = 80V
+    load([{ type: "rect", x: 0, y: -2, w: 100, h: 2, v: 100 }, { type: "rect", x: 0, y: 10, w: 100, h: 2, v: 0 }, { type: "rect", x: 0, y: 0, w: 100, h: 5, eps: 4 }]);
+    CAD.simRunToEnd({ kind: "electro" }, 6000);
+    const diel = CAD.simProbe(50, 5, 0).value;
+    // 3D 원형 코일 R=20mm, 100A → 가운데 B = μ0·I/(2R) = 3.1416 mT
+    load([{ type: "circle", cx: 0, cy: 0, r: 20, i: 100 }]);
+    const loopText = CAD.simRunToEnd({ kind: "magnet", dimension: "3d" }, 15000);
+    const bAir = Math.abs(CAD.simProbe(0, 0, 0).field[2]) * 1000;
+    // 철심(μ=1000)을 넣으면 가운데 자기장이 커짐
+    load([{ type: "circle", cx: 0, cy: 0, r: 20, i: 100 }, { type: "circle", cx: 0, cy: 0, r: 5, z: -20, height: 40, mat: "steel", mu: 1000 }]);
+    CAD.simRunToEnd({ kind: "magnet", dimension: "3d" }, 15000);
+    const bIron = Math.abs(CAD.simProbe(0, 0, 0).field[2]) * 1000;
+    // 3D 발열: 알루미늄 판 위 10W 칩, 판은 25°C 고정
+    load([{ type: "rect", x: 0, y: 0, w: 60, h: 40, z: 0, height: 3, t: 25 }, { type: "rect", x: 25, y: 15, w: 10, h: 10, z: 3, height: 1, mat: "silicon", k: 150, p: 10 }]);
+    const heat = CAD.simRunToEnd({ kind: "heat", dimension: "3d", ambient: 25 }, 8000);
+    const chipT = CAD.simProbe(30, 20, 3.5).value;
+    // 3D 유체: 정육면체(20mm), 공중, 레이놀즈수 50 → 항력계수 1~3
+    load([{ type: "rect", x: 0, y: 0, w: 20, h: 20, z: 0, height: 20 }]);
+    const cfd3 = CAD.simRunToEnd({ kind: "cfd", dimension: "3d", res: 5000, re: 50, ground: false }, 12000);
+    const co = CAD.cfd3dCoeffs(CAD.simJob());
+    const vtk3 = CAD.simVtk().slice(0, 300);
+    const label = CAD.simSlice("y", 0.5);
+    return { diel, loopText, bAir, bIron, heat, chipT, cfd3, cd: co.cd, steps: CAD.simJob().step, vtk3, label };
+  });
+  check("CAD: 2D 재질(유전체) 직렬 전압 80V ±3%", Math.abs(v5.diel - 80) < 2.4, JSON.stringify(v5.diel));
+  check("CAD: 3D 자기장 원형 코일 가운데 3.14 mT ±3%", /수렴/.test(v5.loopText) && Math.abs(v5.bAir - 3.1416) < 0.095, v5.bAir + " " + v5.loopText);
+  check("CAD: 3D 자기장 철심이 자기장을 키움", v5.bIron > v5.bAir * 2, v5.bAir + " → " + v5.bIron);
+  check("CAD: 3D 발열(칩 10W)", /발열 합 10 W/.test(v5.heat) && v5.chipT > 25.05 && v5.chipT < 40, v5.chipT + " " + v5.heat);
+  check("CAD: 3D 유체 (정육면체 Cd 1~3, 안정)", /3D 격자/.test(v5.cfd3) && !/불안정/.test(v5.cfd3) && v5.cd > 1 && v5.cd < 3 && v5.steps > 300, v5.cd + " " + v5.cfd3);
+  check("CAD: 3D 유체 VTK·단면", /STRUCTURED_POINTS/.test(v5.vtk3) && /DIMENSIONS \d+ \d+ \d+/.test(v5.vtk3) && /앞에서 본 단면/.test(v5.label), v5.vtk3.slice(0, 160) + " " + v5.label);
+  // 재질 고르기 → ε·k·μ 채워짐
+  await page.evaluate(() => {
+    const d = CAD.newDoc();
+    d.entities = [Object.assign(CAD.normalize({ type: "rect", x: 0, y: 0, w: 10, h: 10 }), { id: 1 })];
+    d.nextId = 2;
+    CAD.replaceDoc(d);
+    CAD.showView("2d");
+    CAD.state.selection.add(1);
+    CAD.changed();
+  });
+  if (!(await page.$('#props [data-prop="mat"]'))) await page.click("#props-toggle");
+  await page.selectOption('#props [data-prop="mat"]', "steel");
+  const matE = await page.evaluate(() => ({ e: CAD.byId(1), m: CAD.MATERIALS.steel }));
+  check("CAD: 재질 고르면 비투자율·열전도·유전율 채움", matE.e.mat === "steel" && matE.e.mu === matE.m.mu && matE.e.k === matE.m.k && matE.e.eps === matE.m.eps, JSON.stringify(matE));
+  // 해석 화면: 3D는 네 종류 모두, 유체 3D면 '바닥 있음'
+  await page.click('[data-view="sim"]');
+  await page.selectOption("#sim-form [name=kind]", "cfd");
+  await page.selectOption("#sim-form [name=space]", "3d");
+  check("CAD: 해석 화면 3D 유체 선택지(바닥 있음)", await page.isVisible("#sim-form [name=ground]") && await page.isVisible("#sim-form [name=space]"));
+  await page.selectOption("#sim-form [name=kind]", "heat");
+  check("CAD: 해석 화면 열 바깥 매질 선택", await page.isVisible("#sim-form [name=kbg]") && !(await page.isVisible("#sim-form [name=ground]")));
   // AI: 가짜 응답으로 도구 실행 흐름 확인
   await page.evaluate(() => { localStorage.setItem("cad-api-key", "test-key"); CAD.replaceDoc(CAD.newDoc()); });
   await page.click('[data-view="2d"]');

@@ -122,7 +122,7 @@
           if (i) c.lineTo(s[0], s[1]); else c.moveTo(s[0], s[1]);
         });
         if (CAD.isClosed(e)) c.closePath();
-        if (CAD.isClosed(e) && !selected && (e.height || e.v !== undefined || e.t !== undefined || e.i !== undefined)) {
+        if (CAD.isClosed(e) && !selected && CAD.isPhysical(e)) {
           c.globalAlpha = 0.12; c.fill(); c.globalAlpha = 1;
         }
         c.stroke();
@@ -131,7 +131,7 @@
       case "circle": {
         const s = tS(e.cx, e.cy);
         c.arc(s[0], s[1], e.r * scale, 0, Math.PI * 2);
-        if (!selected && (e.height || e.v !== undefined || e.t !== undefined || e.i !== undefined)) { c.globalAlpha = 0.12; c.fill(); c.globalAlpha = 1; }
+        if (!selected && CAD.isPhysical(e)) { c.globalAlpha = 0.12; c.fill(); c.globalAlpha = 1; }
         c.stroke();
         break;
       }
@@ -319,7 +319,7 @@
       if (!CAD.layerVisible(e)) continue;
       let d = CAD.distance(e, w[0], w[1]);
       // 속이 칠해진 도형(높이·해석 값 있음)은 안쪽을 눌러도 잡히지만, 선 가까이 누른 다른 도형이 우선
-      if (d > tol && CAD.isClosed(e) && CAD.pointInside(e, w[0], w[1]) && (e.height || e.v !== undefined || e.t !== undefined || e.i !== undefined)) d = tol * 0.99;
+      if (d > tol && CAD.isClosed(e) && CAD.pointInside(e, w[0], w[1]) && CAD.isPhysical(e)) d = tol * 0.99;
       if (d < bd) { bd = d; best = e; }
     }
     return best;

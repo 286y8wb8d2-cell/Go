@@ -132,7 +132,8 @@ window.CAD = window.CAD || {};
       if (bl.some(function (v) { return Math.abs(v) > 1e-9; })) e.bulges = bl;
     }
     if (src.type === "text") e.text = String(src.text == null ? "" : src.text);
-    ["height", "z", "v", "t", "i"].forEach(function (k) {
+    if (src.mat && MATERIALS[src.mat]) e.mat = src.mat;
+    PHYS.forEach(function (k) {
       if (src[k] !== undefined && src[k] !== null && src[k] !== "") {
         const v = Number(src[k]);
         if (isFinite(v)) e[k] = v;
@@ -230,6 +231,28 @@ window.CAD = window.CAD || {};
     if (e.type === "line" || e.type === "dim") return [[e.x1, e.y1], [e.x2, e.y2]];
     if (e.type === "dimdia" || e.type === "dimrad") { const g = radGeometry(e); return [g.start, g.end]; }
     return [];
+  }
+
+  // 해석용 속성: 높이·바닥, 고정값(전압·전류·온도), 재질(비유전율 eps·열전도율 k·비투자율 mu), 발열 p
+  const PHYS = ["height", "z", "v", "t", "i", "eps", "k", "mu", "p"];
+  // 재질 목록 (값은 흔히 쓰는 대표값)
+  const MATERIALS = {
+    air: { name: "공기", eps: 1, k: 0.026, mu: 1 },
+    water: { name: "물", eps: 80, k: 0.6, mu: 1 },
+    fr4: { name: "FR4 기판", eps: 4.4, k: 0.3, mu: 1 },
+    ptfe: { name: "테플론(PTFE)", eps: 2.1, k: 0.25, mu: 1 },
+    glass: { name: "유리", eps: 5.5, k: 1, mu: 1 },
+    alumina: { name: "알루미나 세라믹", eps: 9.8, k: 30, mu: 1 },
+    silicon: { name: "실리콘(칩)", eps: 11.7, k: 150, mu: 1 },
+    copper: { name: "구리", eps: 1, k: 400, mu: 1 },
+    aluminum: { name: "알루미늄", eps: 1, k: 205, mu: 1 },
+    steel: { name: "강철(전기강판)", eps: 1, k: 45, mu: 2000 },
+    ferrite: { name: "페라이트", eps: 12, k: 4, mu: 2000 },
+    plastic: { name: "플라스틱(ABS)", eps: 3, k: 0.17, mu: 1 },
+  };
+  // 해석 값이나 재질이 있어 속을 옅게 칠할 도형
+  function isPhysical(e) {
+    return Boolean(e.height || e.mat || ["v", "t", "i", "eps", "k", "mu", "p"].some(function (k) { return e[k] !== undefined; }));
   }
 
   function hasBulge(e) {
@@ -773,7 +796,7 @@ window.CAD = window.CAD || {};
       if (!closed) bulges.push(0);
       const base = used[0];
       const poly = { type: "polyline", pts: pts, closed: closed, bulges: bulges, layer: base.layer };
-      ["height", "z", "v", "t", "i"].forEach(function (k) { if (base[k] !== undefined) poly[k] = base[k]; });
+      PHYS.concat(["mat"]).forEach(function (k) { if (base[k] !== undefined) poly[k] = base[k]; });
       results.push({ poly: poly, used: used.map(function (e) { return e.id; }) });
     }
     return results;
@@ -821,6 +844,9 @@ window.CAD = window.CAD || {};
     isDim: isDim,
     LINETYPES: LINETYPES,
     hasBulge: hasBulge,
+    PHYS: PHYS,
+    MATERIALS: MATERIALS,
+    isPhysical: isPhysical,
     toPolyline: toPolyline,
     filletVertex: filletVertex,
     filletAll: filletAll,

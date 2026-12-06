@@ -42,15 +42,17 @@
     "- 도면 정보(표제란): set_drawing_info로 이름·도면번호·재질·작성자·비고를 넣을 수 있음.",
     "- 모든 도형에 layer(층 이름)를 줄 수 있음. 외곽선·중심선·치수·글자처럼 층을 나눠 쓰면 좋음.",
     "- 3D: 닫힌 도형(rect, circle, closed polyline)에 height(높이)를 주면 위로 밀어 올린 입체, z는 바닥 높이. 높이 있는 도형 안의 높이 없는 닫힌 도형은 구멍. 열린 선에 height를 주면 벽. (rect의 h는 세로 길이일 뿐 3D 높이가 아님)",
-    "- 시뮬레이션 속성: v(전압 V, 정전기장), i(전류 A, 화면 밖으로 나오는 방향 +, 자기장), t(온도 °C, 열전도), wall=false(유체 해석에서 장애물 아님).",
-    "  유체(cfd)는 왼쪽에서 오른쪽으로 바람이 부는 2D 흐름이고 보이는 도형이 모두 장애물(wall=false 제외).",
+    "- 시뮬레이션 속성: v(전압 V, 정전기장), i(전류 A, 자기장), t(고정 온도 °C), p(발열 W, 열전도), wall=false(유체 해석에서 장애물 아님).",
+    "- 재질: mat(" + Object.keys(CAD.MATERIALS).map(function (k) { return k + "=" + CAD.MATERIALS[k].name; }).join(", ") + ")을 주면 eps(비유전율)·k(열전도율 W/mK)·mu(비투자율)가 채워짐. 값을 직접 줘도 됨. 전압·온도가 고정되지 않은 도형에만 의미가 있고, 재질 없는 곳은 진공/공기(열은 해석 화면의 바깥 매질, 기본 공기 0.026).",
+    "- 2D 자기장: i는 화면 밖으로 나오는 방향이 +. 3D 자기장(dimension='3d'): 높이 없는 닫힌 도형 = 코일 한 바퀴(그린 방향으로 전류, 원은 반시계, z로 높이 지정), 높이 있는 도형에 i = 세로로 긴 도선(+z 방향), mu 있는 도형 = 철심.",
+    "- 유체(cfd): 왼쪽(-x)에서 오른쪽으로 바람. 2D는 보이는 도형이 모두 장애물, 3D는 높이 있는 도형만 장애물(ground=true면 바닥에 붙은 물체, 기본 true). 결과는 항력계수 Cd·양력계수 Cl.",
     "",
     "## 일하는 방식",
     "- 기존 도면을 고치기 전에는 get_drawing으로 현재 상태(도형 id 포함)를 확인하세요.",
     "- 도형은 add_entities로 한 번에 여러 개 넣으세요. 치수(dim)와 글자도 실제 도면처럼 넣으면 좋습니다.",
     "- 그린 뒤에는 look으로 그림을 보고 겹침·빠진 부분이 없는지 직접 확인하고 고치세요.",
     "- 요구가 모호하면 합리적인 표준 치수로 먼저 그려 보고, 어떤 가정을 했는지 짧게 알려 주세요.",
-    "- 실제 공학 판단(강도, 공차, 안전)이 필요한 부분은 근거와 한계를 함께 말하세요. 이 앱의 시뮬레이션은 균일 매질 근사(2D, 또는 전기장·열은 3D)입니다. 정밀 검토는 VTK로 저장해 전문 해석 도구에서 확인하라고 안내하세요.",
+    "- 실제 공학 판단(강도, 공차, 안전)이 필요한 부분은 근거와 한계를 함께 말하세요. 이 앱의 시뮬레이션은 모양과 경향을 보는 용도입니다(격자 수가 제한적, 3D 유체 Cd는 ±30% 정도, 열은 대류 경계 없음). 정밀 검토는 VTK로 저장해 전문 해석 도구에서 확인하라고 안내하세요.",
     "- 답은 짧게: 무엇을 그렸는지, 다음에 해 볼 만한 것 한두 가지.",
   ].join("\n");
 
@@ -70,7 +72,12 @@
       z: { type: "number", description: "3D 바닥 높이(mm)" },
       v: { type: "number", description: "전압(V)" },
       i: { type: "number", description: "전류(A)" },
-      t: { type: "number", description: "온도(°C)" },
+      t: { type: "number", description: "고정 온도(°C)" },
+      p: { type: "number", description: "발열(W). 3D는 도형 부피 전체, 2D는 깊이 1m당 W" },
+      mat: { type: "string", enum: Object.keys(CAD.MATERIALS), description: "재질 이름 → ε·k·μ 자동 채움" },
+      eps: { type: "number", description: "비유전율 ε (전기장)" },
+      k: { type: "number", description: "열전도율 W/mK (열전도)" },
+      mu: { type: "number", description: "비투자율 μ (자기장, 철 ≈ 1000~5000)" },
       wall: { type: "boolean" },
     },
     required: ["type"],
@@ -90,7 +97,7 @@
     },
     {
       name: "update_entities",
-      description: "도형의 값을 바꿉니다. 각 항목에 id와 바꿀 필드만 넣으세요(좌표, layer, height, z, v, i, t, wall, text 등). 속성을 없애려면 값을 null로.",
+      description: "도형의 값을 바꿉니다. 각 항목에 id와 바꿀 필드만 넣으세요(좌표, layer, height, z, v, i, t, p, mat, eps, k, mu, wall, text 등). 속성을 없애려면 값을 null로.",
       input_schema: {
         type: "object",
         properties: { updates: { type: "array", items: { type: "object", properties: Object.assign({ id: { type: "integer" } }, ENTITY_SCHEMA.properties), required: ["id"] } } },
@@ -138,10 +145,10 @@
     },
     {
       name: "run_simulation",
-      description: "시뮬레이션을 실행하고 결과 숫자와 그림을 받습니다. kind: electro(정전기장, v 필요) · magnet(자기장, i 필요) · heat(열전도, t 필요) · cfd(유체). dimension='3d'면 electro·heat를 도형의 높이·z대로 3D 입체 공간에서 계산 (단면: slice_axis z=위에서 | y=앞에서, slice_position 0~1). 3D 전기장은 전극이 하나(+0V)면 정전용량도 알려 줌. resolution=격자 칸 수(기본 12000, 3D는 ×10), reynolds(cfd, 기본 100), show(cfd: speed|vort|press), ambient(heat 주변 온도, 기본 20).",
+      description: "시뮬레이션을 실행하고 결과 숫자와 그림을 받습니다. kind: electro(정전기장, v 필요) · magnet(자기장, i 필요) · heat(열전도, t 필요) · cfd(유체). dimension='3d'면 네 종류 모두 도형의 높이·z대로 3D 입체 공간에서 계산 (단면: slice_axis z=위에서 | y=앞에서, slice_position 0~1). 3D 전기장은 전극이 하나(+0V)면 정전용량도 알려 줌. 재질(eps·k·mu)과 발열(p)을 반영. resolution=격자 칸 수(기본 12000, 3D 전기·자기·열은 ×10, 3D 유체는 ×8), reynolds(cfd, 기본 100), show(cfd: speed|vort|press), ground(3D cfd 바닥, 기본 true), ambient(heat 주변 온도, 기본 20), background_k(heat 바깥 매질 열전도율 W/mK, 기본 공기 0.026).",
       input_schema: {
         type: "object",
-        properties: { kind: { type: "string", enum: ["electro", "magnet", "heat", "cfd"] }, dimension: { type: "string", enum: ["2d", "3d"] }, slice_axis: { type: "string", enum: ["z", "y"] }, slice_position: NUM, resolution: NUM, reynolds: NUM, show: { type: "string", enum: ["speed", "vort", "press"] }, ambient: NUM },
+        properties: { kind: { type: "string", enum: ["electro", "magnet", "heat", "cfd"] }, dimension: { type: "string", enum: ["2d", "3d"] }, slice_axis: { type: "string", enum: ["z", "y"] }, slice_position: NUM, resolution: NUM, reynolds: NUM, show: { type: "string", enum: ["speed", "vort", "press"] }, ambient: NUM, ground: { type: "boolean" }, background_k: NUM },
         required: ["kind"],
       },
     },
@@ -169,6 +176,10 @@
       if (src[k] === null) delete e[k];
       else e[k] = src[k];
     });
+    // 재질 이름만 주면 그 재질 값(ε·k·μ)을 채움 (직접 준 값이 우선)
+    const m = src.mat && CAD.MATERIALS[src.mat];
+    if (m) ["eps", "k", "mu"].forEach(function (p) { if (src[p] === undefined) e[p] = m[p]; });
+    if (src.mat === null) ["eps", "k", "mu"].forEach(function (p) { if (src[p] === undefined) delete e[p]; });
     return CAD.normalize(e);
   }
 
@@ -323,7 +334,7 @@
         const slice = {};
         if (input.slice_axis) slice.axis = input.slice_axis;
         if (input.slice_position !== undefined) slice.t = Number(input.slice_position);
-        const text = CAD.simRunToEnd({ kind: input.kind, res: input.resolution, re: input.reynolds, show: input.show, ambient: input.ambient, dimension: input.dimension, slice: slice }, input.dimension === "3d" ? 8000 : 5000);
+        const text = CAD.simRunToEnd({ kind: input.kind, res: input.resolution, re: input.reynolds, show: input.show, ambient: input.ambient, kbg: input.background_k, ground: input.ground, dimension: input.dimension, slice: slice }, input.dimension === "3d" ? (input.kind === "cfd" ? 12000 : 8000) : 5000);
         document.dispatchEvent(new CustomEvent("sim-progress"));
         return [{ type: "text", text: text }, img(CAD.simSnapshot())];
       }

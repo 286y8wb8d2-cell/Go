@@ -61,6 +61,8 @@ main { flex: 1; display: flex; min-height: 0; position: relative; }
 .sim-form { display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 8px; background: var(--panel); align-items: end; }
 .sim-form label { display: flex; flex-direction: column; font-size: 11px; color: var(--sub); gap: 2px; }
 .sim-form input { width: 80px; }
+.sim-form label.check { flex-direction: row; align-items: center; gap: 4px; font-size: 13px; color: var(--text, #ddd); padding-bottom: 6px; }
+.sim-form label.check input { width: auto; }
 #sim-run { background: var(--ok); border: none; font-weight: 600; }
 
 /* 아래에서 올라오는 창 */

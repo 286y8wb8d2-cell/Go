@@ -22,6 +22,7 @@
   const TYPE_NAME = { line: "선", rect: "사각형", circle: "원", arc: "호", polyline: "폴리선", text: "글자", dim: "치수", dimdia: "지름 치수", dimrad: "반지름 치수" };
   const PROPS = [
     ["height", "높이", "3D"], ["z", "바닥", "3D"], ["v", "전압 V", "전기"], ["i", "전류 A", "자기"], ["t", "온도 °C", "열"],
+    ["p", "발열 W", "열"], ["eps", "비유전율 ε", "재질"], ["k", "열전도 W/mK", "재질"], ["mu", "비투자율 μ", "재질"],
   ];
   let propsOpen = false;
 
@@ -48,6 +49,10 @@
       };
       html += '<div class="props-grid"><label>층<select data-prop="layer">' + S.doc.layers.map(function (l) {
         return '<option' + (common("layer") === l.name ? " selected" : "") + ">" + esc(l.name) + "</option>";
+      }).join("") + "</select></label>";
+      const mats = CAD.MATERIALS, cm = common("mat");
+      html += '<label>재질<select data-prop="mat"><option value="">(없음)</option>' + Object.keys(mats).map(function (k) {
+        return '<option value="' + k + '"' + (cm === k ? " selected" : "") + ">" + mats[k].name + "</option>";
       }).join("") + "</select></label>";
       PROPS.forEach(function (p) {
         html += "<label>" + p[1] + '<input type="number" step="any" inputmode="decimal" data-prop="' + p[0] + '" value="' + common(p[0]) + '" placeholder="-"></label>';
@@ -80,6 +85,12 @@
       const k = t.dataset.prop;
       sel.forEach(function (e) {
         if (k === "layer") e.layer = t.value;
+        else if (k === "mat") {
+          // 재질을 고르면 대표값을 채움 (값은 따로 고칠 수 있음)
+          const m = CAD.MATERIALS[t.value];
+          if (m) { e.mat = t.value; e.eps = m.eps; e.k = m.k; e.mu = m.mu; }
+          else { delete e.mat; delete e.eps; delete e.k; delete e.mu; }
+        }
         else if (k === "wall") { if (t.checked) delete e.wall; else e.wall = false; }
         else if (t.value === "") delete e[k];
         else if (isFinite(Number(t.value))) e[k] = Number(t.value);
@@ -208,6 +219,28 @@
         { type: "text", x: 20, y: 10, text: "-100A", size: 5, layer: "전선" },
       ], sim: { kind: "magnet" } };
     },
+    coil3d: function () {
+      // 감은 코일 4바퀴(높이 없는 원 = 한 바퀴, 그린 방향으로 전류) + 가운데 철심
+      const turns = [-15, -5, 5, 15].map(function (z) { return { type: "circle", cx: 0, cy: 0, r: 20, z: z, i: 100, layer: "코일" }; });
+      return { name: "철심 코일 3D", layers: [["코일", "#eb6834"], ["철심", "#888888"], ["글자", "#eda100"]], entities: turns.concat([
+        { type: "circle", cx: 0, cy: 0, r: 6, z: -40, height: 80, mat: "steel", mu: 2000, eps: 1, k: 50, layer: "철심" },
+        { type: "text", x: -20, y: 25, text: "코일 4바퀴 × 100A · 철심 μr 2000", size: 3, layer: "글자" },
+      ]), sim: { kind: "magnet", dimension: "3d" } };
+    },
+    chip: function () {
+      // 알루미늄 판 위 5W 칩, 판 밑은 25°C 냉각판
+      return { name: "칩 방열 (재질·발열)", layers: [["냉각판", "#2a78d6"], ["판", "#888888"], ["칩", "#e34948"]], entities: [
+        { type: "rect", x: 0, y: 0, w: 60, h: 40, z: -3, height: 3, t: 25, layer: "냉각판" },
+        { type: "rect", x: 0, y: 0, w: 60, h: 40, z: 0, height: 2, mat: "fr4", eps: 4.4, k: 0.3, mu: 1, layer: "판" },
+        { type: "rect", x: 25, y: 15, w: 10, h: 10, z: 2, height: 1, mat: "silicon", eps: 11.7, k: 150, mu: 1, p: 5, layer: "칩" },
+      ], sim: { kind: "heat", dimension: "3d", ambient: 25 } };
+    },
+    wind3d: function () {
+      return { name: "건물 사이 바람 3D", layers: [["건물", "#888888"]], entities: [
+        { type: "rect", x: 0, y: 0, w: 20, h: 20, height: 40, layer: "건물" },
+        { type: "rect", x: 35, y: 12, w: 30, h: 15, height: 25, layer: "건물" },
+      ], sim: { kind: "cfd", dimension: "3d", reynolds: 100, ground: true } };
+    },
     cyl: function () {
       return { name: "원기둥 주위 흐름", layers: [["물체", "#888888"]], entities: [
         { type: "circle", cx: 0, cy: 0, r: 20, height: 100, layer: "물체" },
@@ -257,20 +290,25 @@
 
   // ---------- 시뮬레이션 폼 ----------
   const SIM_HELP = {
-    electro: "도형을 선택하고 속성에서 <b>전압</b>을 넣으세요(예: +100, 0). 바깥 경계는 0V. 색은 전위, 검은 선은 등전위선, 화살표는 전기장 방향.",
-    magnet: "도선 단면(원·사각형)에 <b>전류</b>[A]를 넣으세요. +는 화면 밖으로 나오는 방향. 색은 자속밀도 |B|, 선은 자기력선.",
-    heat: "도형에 <b>온도</b>를 넣으면 그 온도로 고정돼요. 바깥은 주변 온도. 색은 온도, 화살표는 열이 흐르는 방향(정상 상태).",
-    space3d: "<br><b>3D 입체:</b> 도형의 높이·바닥(z)대로 입체 공간에서 계산해요(높이 없는 도형은 얇은 판). 아래 막대로 단면 위치를 옮겨 보고, 전체 결과는 VTK로 저장해 ParaView에서 보세요.",
+    electro: "도형을 선택하고 속성에서 <b>전압</b>을 넣으세요(예: +100, 0). 바깥 경계는 0V. 색은 전위, 검은 선은 등전위선, 화살표는 전기장 방향. 전압 없는 도형에 <b>재질</b>(비유전율 ε)을 주면 유전체가 돼요.",
+    magnet: "도선 단면(원·사각형)에 <b>전류</b>[A]를 넣으세요. +는 화면 밖으로 나오는 방향. 색은 자속밀도 |B|, 선은 자기력선. 전류 없는 도형에 <b>재질</b>(비투자율 μ, 예: 철)을 주면 자기장이 그쪽으로 모여요.",
+    heat: "도형에 <b>온도</b>를 넣으면 그 온도로 고정되고, <b>발열</b>[W]을 넣으면 열이 나요. <b>재질</b>(열전도율 k)을 주면 그 재질로 계산하고, 재질 없는 곳은 '바깥 매질'(기본 공기). 색은 온도, 화살표는 열이 흐르는 방향(정상 상태).",
     cfd: "왼쪽에서 바람이 불어요. 보이는 도형이 모두 장애물(속성의 '유체 장애물' 해제 가능). 레이놀즈수가 크면(≈100 이상) 뒤쪽에 소용돌이가 생겨요.",
+    space3d: {
+      electro: "<br><b>3D 입체:</b> 도형의 높이·바닥(z)대로 입체 공간에서 계산해요(높이 없는 도형은 얇은 판). 아래 막대로 단면 위치를 옮겨 보고, 전체 결과는 VTK로 저장해 ParaView에서 보세요.",
+      heat: "<br><b>3D 입체:</b> 높이·바닥(z)대로 입체로 계산해요. 발열은 도형 부피 전체에 고르게 나눠요. 아래 막대로 단면을 옮겨 보고, 전체 결과는 VTK로 저장하세요.",
+      magnet: "<br><b>3D 입체:</b> 높이 <b>없는</b> 닫힌 도형(원·사각형·폴리선)은 <b>코일 한 바퀴</b>예요 — 그린 방향(원은 반시계)으로 전류가 흘러요. 높이 <b>있는</b> 도형에 전류를 주면 세로로 긴 도선, 재질(μ)을 주면 철심이 돼요. 색은 |B|, 화살표는 단면 안의 B 방향.",
+      cfd: "<br><b>3D 입체:</b> <b>높이 있는</b> 도형이 장애물이에요. '바닥 있음'이면 바닥에 붙은 건물·차처럼, 끄면 공중에 뜬 물체처럼 계산해요. 칸 수가 정해져 있어 시간이 좀 걸려요(데스크탑 권장). 결과는 VTK로 저장해 ParaView에서 보세요.",
+    },
   };
   function updateSimForm() {
     const f = $("sim-form");
     const k = f.kind.value;
     f.querySelectorAll(".only-cfd").forEach(function (el) { el.hidden = k !== "cfd"; });
     f.querySelectorAll(".only-heat").forEach(function (el) { el.hidden = k !== "heat"; });
-    const can3 = k === "electro" || k === "heat";
-    f.querySelectorAll(".only-3dable").forEach(function (el) { el.hidden = !can3; });
-    $("sim-help").innerHTML = SIM_HELP[k] + (can3 && f.space.value === "3d" ? SIM_HELP.space3d : "");
+    const is3 = f.space.value === "3d";
+    f.querySelectorAll(".only-cfd3d").forEach(function (el) { el.hidden = !(k === "cfd" && is3); });
+    $("sim-help").innerHTML = SIM_HELP[k] + (is3 ? SIM_HELP.space3d[k] : "");
   }
   function setSimForm(p) {
     const f = $("sim-form");
@@ -283,6 +321,12 @@
     if (p.reynolds) f.re.value = p.reynolds;
     if (p.show) f.show.value = p.show;
     if (p.ambient !== undefined) f.ambient.value = p.ambient;
+    if (p.ground !== undefined) f.ground.checked = p.ground !== false;
+    if (p.background_k || p.kbg) {
+      const v = String(p.background_k || p.kbg);
+      if (!Array.from(f.kbg.options).some(function (o) { return o.value === v; })) { const o = document.createElement("option"); o.value = v; o.textContent = v + " W/mK"; f.kbg.appendChild(o); }
+      f.kbg.value = v;
+    }
     f.space.value = p.dimension === "3d" ? "3d" : "2d";
     updateSimForm();
   }
@@ -418,12 +462,15 @@
       });
     });
 
-    $("sim-form").addEventListener("change", function (ev) { if (ev.target.name === "kind" || ev.target.name === "space") updateSimForm(); });
+    $("sim-form").addEventListener("change", function (ev) {
+      if (ev.target.name === "kind" || ev.target.name === "space") updateSimForm();
+      if (ev.target.name === "show") CAD.simShow(ev.target.value); // 유체: 계산 중에도 표시 바꾸기
+    });
     // 3D 결과: 단면 막대
     function syncSlice() {
       const j = CAD.simJob();
       const bar = $("sim-slice");
-      bar.hidden = !(j && j.dim3);
+      bar.hidden = !(j && j.dim3 && !j.flat);
       if (bar.hidden) return;
       $("sim-axis").value = j.slice.axis;
       if (document.activeElement !== $("sim-slice-pos")) $("sim-slice-pos").value = j.slice.t;
@@ -436,8 +483,8 @@
       ev.preventDefault();
       const f = $("sim-form");
       try {
-        const dim3 = f.space.value === "3d" && (f.kind.value === "electro" || f.kind.value === "heat");
-        CAD.simStart({ kind: f.kind.value, res: f.res.value, re: f.re.value, show: f.show.value, ambient: f.ambient.value, dim3: dim3 });
+        const dim3 = f.space.value === "3d";
+        CAD.simStart({ kind: f.kind.value, res: f.res.value, re: f.re.value, show: f.show.value, ambient: f.ambient.value, kbg: f.kbg.value, ground: f.ground.checked, dim3: dim3 });
         syncSlice();
       } catch (err) {
         $("sim-stats").textContent = err.message;

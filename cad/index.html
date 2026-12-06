@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-version="4">
+<html lang="ko" data-version="5">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="웹 CAD">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <!-- ?v=숫자: 파일을 고칠 때마다 올림 (휴대폰 캐시 때문) -->
-  <link rel="stylesheet" href="cad.css?v=4">
+  <link rel="stylesheet" href="cad.css?v=5">
 </head>
 <body>
   <header class="top">
@@ -134,6 +134,15 @@
           </select>
         </label>
         <label class="only-heat">주변 온도 <input name="ambient" type="number" value="20"></label>
+        <label class="only-heat">바깥 매질
+          <select name="kbg">
+            <option value="0.026">공기 (0.026 W/mK)</option>
+            <option value="0.6">물 (0.6)</option>
+            <option value="1.0">흙 (1.0)</option>
+            <option value="1.4">콘크리트 (1.4)</option>
+          </select>
+        </label>
+        <label class="only-cfd3d check"><input name="ground" type="checkbox" checked> 바닥 있음</label>
         <button type="submit" id="sim-run">▶ 시작</button>
         <button type="button" id="sim-stop" class="ghost">■ 정지</button>
       </form>
@@ -259,7 +268,10 @@
         <button type="button" data-example="cap3d">평행판 축전기 (3D 전기장)</button>
         <button type="button" data-example="bracket">브래킷: 모깎기·장공 (3D·STEP)</button>
         <button type="button" data-example="wire">평행 전선 (자기장)</button>
+        <button type="button" data-example="coil3d">철심 코일 (3D 자기장)</button>
+        <button type="button" data-example="chip">칩 방열 (재질·발열)</button>
         <button type="button" data-example="cyl">원기둥 주위 흐름 (CFD)</button>
+        <button type="button" data-example="wind3d">건물 사이 바람 (3D 유체)</button>
         <button type="button" data-example="heat">방열판 (열전도)</button>
         <button type="button" data-example="room">방 평면도</button>
       </div>
@@ -267,19 +279,20 @@
       <p class="hint">L 선 · PL 폴리선 · REC 사각형 · C 원 · A 호 · T 글자 · DIM 치수 · DDI Ø치수 · M 이동 · CO 복사 · RO 회전 · SC 크기 · MI 대칭 · O 간격 · F 모깎기(P=모든 꼭짓점) · J 합치기 · DI 거리 · E 지우기 · Z 전체 보기 · U 되돌리기<br>
       좌표: <b>100,50</b> 절대 · <b>@100,0</b> 상대 · <b>@80&lt;30</b> 거리&lt;각도 · 숫자만 = 커서 방향으로 그 거리<br>
       손가락 둘로 확대·이동, 컴퓨터는 휠·오른쪽 끌기.</p>
-      <p class="hint ver">웹 CAD v4 · 데이터는 이 기기에만 저장돼요</p>
+      <p class="hint ver">웹 CAD v5 · 데이터는 이 기기에만 저장돼요</p>
       <input id="file-open" type="file" accept=".json,.dxf,application/json" hidden>
     </div>
   </aside>
 
-  <script src="vendor/three.min.js?v=4"></script>
-  <script src="core.js?v=4"></script>
-  <script src="view2d.js?v=4"></script>
-  <script src="export.js?v=4"></script>
-  <script src="view3d.js?v=4"></script>
-  <script src="step.js?v=4"></script>
-  <script src="sim.js?v=4"></script>
-  <script src="ai.js?v=4"></script>
-  <script src="app.js?v=4"></script>
+  <script src="vendor/three.min.js?v=5"></script>
+  <script src="core.js?v=5"></script>
+  <script src="view2d.js?v=5"></script>
+  <script src="export.js?v=5"></script>
+  <script src="view3d.js?v=5"></script>
+  <script src="step.js?v=5"></script>
+  <script src="sim.js?v=5"></script>
+  <script src="cfd3d.js?v=5"></script>
+  <script src="ai.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>
