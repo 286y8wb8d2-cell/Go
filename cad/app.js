@@ -603,6 +603,13 @@
     CAD.draw();
   }
   CAD.toggleOpt = toggleOpt;
+  // 마우스 휠로 도구 줄을 옆으로 넘기기 (좁은 창에서 잘린 도구 보기)
+  document.addEventListener("wheel", function (ev) {
+    const bar = ev.target.closest && ev.target.closest(".toolbar");
+    if (!bar || bar.scrollWidth <= bar.clientWidth || Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) return;
+    bar.scrollLeft += ev.deltaY;
+    ev.preventDefault();
+  }, { passive: false });
 
   function start() {
     CAD.init2d();

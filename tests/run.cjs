@@ -768,6 +768,14 @@ async function testCadDesktop(browser) {
   await page.waitForTimeout(200);
   const s1 = await page.evaluate(() => CAD.view.scale);
   check("CAD v12: 휠 버튼 두 번 = 전체 보기", s1 < s0, s0 + " → " + s1);
+  const tb = await page.evaluate(() => { const t = document.querySelector("#view-2d .toolbar.tools"); const r = t.getBoundingClientRect(); return { cut: [...t.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().right > r.right + 1).length }; });
+  check("CAD v15: 넓은 화면에서 도구가 잘리지 않음", tb.cut === 0, JSON.stringify(tb));
+  await page.click("#btn-menu");
+  await page.waitForTimeout(200);
+  const ad = await page.evaluate(() => ({ hidden: document.getElementById("ad-slot").hidden, ext: [...document.scripts].filter((x) => /daumcdn|googlesyndication/.test(x.src)).length }));
+  check("CAD v15: 광고 ID가 없으면 광고·외부 스크립트 없음", ad.hidden && ad.ext === 0, JSON.stringify(ad));
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => { document.getElementById("menu").hidden = true; });
   check("CAD v12: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
   await page.context().close();
 }

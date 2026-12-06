@@ -193,3 +193,10 @@ body.ai-open main { margin-bottom: 58dvh; }
   #view-3d > #props { grid-row: 3; }
   #props:empty::before { content: "도형을 고르면 속성이 여기 나와요.\A\A휠 버튼 끌기: 화면 이동\A휠 버튼 두 번: 전체 보기\A오른쪽 클릭: 바로 가기 메뉴"; white-space: pre-line; display: block; padding: 14px; color: var(--sub); font-size: 13px; line-height: 1.5; }
 }
+/* v15: 마우스 쓰는 넓은 화면 — 도구 줄이 넘치면 다음 줄로 (잘리지 않게) */
+@media (min-width: 900px) and (pointer: fine) {
+  .toolbar { flex-wrap: wrap; row-gap: 4px; }
+}
+.ad-slot { margin: 12px 0 4px; text-align: center; border-top: 1px solid var(--line); padding-top: 8px; }
+.ad-slot .ad-label, .ad-slot .ad-note { font-size: 10px; color: var(--sub); margin: 0 0 4px; }
+.ad-slot .ad-note { margin-top: 4px; }

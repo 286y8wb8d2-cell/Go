@@ -301,5 +301,6 @@ backup.js     데이터 백업 (내보내기/불러오기)
 - **v12 컴퓨터용 화면:** 넓은 화면(900px 이상)에서 속성 창이 오른쪽에 고정, 휠 버튼 끌기 이동·두 번 누르면 전체 보기, 오른쪽 클릭 바로 가기 메뉴(반복·이동·복사·지우기·전체 보기·되돌리기).
 - **v13 오토캐드 도면 그대로:** DXF의 도형마다 색(색 번호 1~255·정확한 색)·선 굵기(도형·층), 치수 스타일(글자·화살표 크기·소수 자리, 치수별 덮어쓰기), 블록 안 도형 색을 그대로 읽고 다시 DXF·PDF로 저장. 배치(종이) 도형은 숨긴 '배치' 층에. 속성 창 색·선 굵기, `LWT` 선 굵기 보기.
 - **v14 DWG 바로 열기:** `.dwg`를 고르면 처음 한 번 변환기(LibreDWG wasm, `@mlightcad/libredwg-web` 0.9.10, 약 8MB, GPL-3.0)를 jsDelivr에서 받아 SHA-256 지문을 확인한 뒤 DWG→DXF로 바꿔 읽음. 받은 변환기는 브라우저 Cache에 저장(다음부터 바로·오프라인). 저장소에는 변환기를 넣지 않음 (`cad/dwg.js`). 옛 한국어 DXF(EUC-KR)도 글자 깨짐 없이.
+- **v15:** 마우스 쓰는 넓은 화면에서 도구 줄이 넘치면 다음 줄로(잘림 없음), 휠로 도구 줄 옆으로 넘기기. 광고 자리(`cad/ads.js`, 파일 메뉴 맨 아래 한 곳) — ID를 채우기 전에는 아무것도 불러오지 않음.
 - 파일: `cad/core.js`(데이터·도형 계산) `view2d.js`(화면·도구·명령줄) `export.js`(PDF·DXF·SVG) `dwg.js`(DWG 열기) `view3d.js`(three.js·STL·OBJ) `edit.js`(편집 명령) `shapes.js`(새 도형) `blocks.js`(블록·도곽) `model3d.js`(회전체·불리언) `step.js`(STEP) `sim.js`(해석) `cfd3d.js`(3D 유체) `ai.js`(Claude) `app.js`(화면 연결)
 - 고치면 `cad/index.html`의 `?v=N`과 `data-version`을 올림. 테스트는 `tests/run.cjs`의 `testCad`·`testCadV7`.
