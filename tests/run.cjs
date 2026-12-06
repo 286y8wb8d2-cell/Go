@@ -813,9 +813,52 @@ async function testCadStyles(browser) {
   await page.context().close();
 }
 
+async function testCadDwg(browser) {
+  // 진짜 변환기(8MB, GPL) 대신 같은 모양의 가짜 변환기로: 받기 → 지문 확인 → DWG→DXF → 읽기 흐름을 확인
+  const fs = require("fs"), path = require("path"), crypto = require("crypto");
+  const dxf = fs.readFileSync(path.join(__dirname, "fixtures", "dxf", "styles.dxf"), "utf8");
+  const mockJs = "export default async function (o) { if (!o.wasmBinary) throw new Error('no wasm'); const files = {}; return {" +
+    " FS: { writeFile(n, d) { files[n] = d; }, readFile(n) { if (!files[n]) throw new Error('none'); return files[n]; }, unlink(n) { delete files[n]; } }," +
+    " dwg_write_dxf(a, b) { const h = String.fromCharCode.apply(null, files[a].slice(0, 6)); if (h.indexOf('AC10') !== 0) return 2; files[b] = new TextEncoder().encode(" + JSON.stringify(dxf) + "); return 0; } }; }";
+  const mockWasm = Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]);
+  const sha = (b) => crypto.createHash("sha256").update(b).digest("base64");
+  const page = await newPage(browser);
+  let fetched = 0;
+  await page.route("https://cdn.jsdelivr.net/**", (r) => {
+    fetched++;
+    const js = r.request().url().endsWith(".js");
+    r.fulfill({ body: js ? mockJs : mockWasm, contentType: js ? "text/javascript" : "application/wasm" });
+  });
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  // 지문이 다르면 실행하지 않아야 함
+  await page.setInputFiles("#file-open", { name: "part.dwg", mimeType: "application/octet-stream", buffer: Buffer.from("AC1032 fake dwg") });
+  await page.waitForFunction(() => /열 수 없어요|DWG에서/.test(document.getElementById("cad-message").textContent), null, { timeout: 10000 });
+  check("CAD v14: 변환기 지문이 다르면 멈춤", /원본과 달라요/.test(await page.textContent("#cad-message")), await page.textContent("#cad-message"));
+  await page.evaluate((h) => { CAD.dwg.files.js.sha = h[0]; CAD.dwg.files.wasm.sha = h[1]; }, [sha(mockJs), sha(mockWasm)]);
+  await page.setInputFiles("#file-open", { name: "part.dwg", mimeType: "application/octet-stream", buffer: Buffer.from("AC1032 fake dwg 2") });
+  await page.waitForFunction(() => /DWG에서/.test(document.getElementById("cad-message").textContent), null, { timeout: 10000 }).catch(() => {});
+  const r = await page.evaluate(() => ({ name: CAD.state.doc.name, n: CAD.state.doc.entities.filter((e) => e.layer !== "배치").length, msg: document.getElementById("cad-message").textContent }));
+  check("CAD v14: DWG 열기 (변환 → 새 도면)", r.name === "part" && r.n === 5 && /DWG에서 도형 5개/.test(r.msg), JSON.stringify(r));
+  // 두 번째는 저장소에서 (다시 받지 않음)
+  const before = fetched;
+  await page.evaluate(() => CAD.dwg.toDxf(new TextEncoder().encode("AC1015 again").buffer));
+  check("CAD v14: 변환기는 한 번만 받음", fetched === before, before + " → " + fetched);
+  // 한국어 옛 DXF(EUC-KR) 글자
+  const kr = await page.evaluate(() => {
+    const head = "0\nSECTION\n2\nHEADER\n9\n$DWGCODEPAGE\n3\nANSI_949\n0\nENDSEC\n";
+    const pre = new TextEncoder().encode(head), body = new Uint8Array([0xc7, 0xd1, 0xb1, 0xdb]); // "한글"
+    const u = new Uint8Array(pre.length + body.length); u.set(pre); u.set(body, pre.length);
+    return CAD.dwg.decode(u).slice(-2);
+  });
+  check("CAD v14: EUC-KR DXF 한글 읽기", kr === "한글", kr);
+  check("CAD v14: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
+  await page.context().close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

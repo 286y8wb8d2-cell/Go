@@ -372,19 +372,28 @@
   // ---------- 파일 ----------
   function openFile(file) {
     const reader = new FileReader();
-    reader.onload = function () {
+    reader.onload = async function () {
       try {
-        const text = String(reader.result);
-        if (/\.dxf$/i.test(file.name) || /^\s*0\s*\r?\n\s*SECTION/.test(text)) {
+        const bytes = reader.result;
+        let text, dwg = false;
+        if (CAD.dwg && (/\.dwg$/i.test(file.name) || CAD.dwg.isDwg(bytes))) {
+          // DWG: 변환기로 DXF로 바꾼 뒤 아래 DXF 읽기로
+          dwg = true;
+          CAD.message("DWG를 여는 중… (처음 한 번은 변환기 약 8MB를 받아요)");
+          text = await CAD.dwg.toDxf(bytes, function (got, total) {
+            CAD.message("변환기 받는 중 " + (total ? Math.round((got / total) * 100) + "%" : Math.round(got / 1048576) + "MB"));
+          });
+        } else text = CAD.dwg ? CAD.dwg.decode(bytes) : new TextDecoder().decode(bytes);
+        if (dwg || /\.dxf$/i.test(file.name) || /^\s*0\s*\r?\n\s*SECTION/.test(text)) {
           // DXF는 새 도면으로 열고 파일 이름을 도면 이름으로 (지금 도면은 '내 도면' 목록에 남음)
           if (CAD.files) CAD.files.saveNow();
           const nd = CAD.newDoc();
-          nd.name = file.name.replace(/\.dxf$/i, "");
+          nd.name = file.name.replace(/\.(dxf|dwg)$/i, "");
           CAD.replaceDoc(nd);
           const r = CAD.importDxf(text);
           CAD.zoomExtents();
           const sk = Object.keys(r.skippedTypes || {}).map(function (k) { return k + " " + r.skippedTypes[k]; }).join(", ");
-          CAD.message("DXF에서 도형 " + r.count + "개" + (r.blocks ? " · 블록 " + r.blocks + "종류" : "") + "를 불러왔어요" +
+          CAD.message((dwg ? "DWG" : "DXF") + "에서 도형 " + r.count + "개" + (r.blocks ? " · 블록 " + r.blocks + "종류" : "") + "를 불러왔어요" +
             (r.units && r.units !== "mm" ? "\n⚠ 도면 단위가 " + r.units + "예요 (숫자는 그대로, mm로 읽음)" : "") +
             (r.paper ? "\n배치(종이) 도형 " + r.paper + "개는 숨긴 '배치' 층에 (층 창에서 켜기)" : "") +
             (r.approx ? "\n가로·세로 배율이 다른 블록 " + r.approx + "개는 비슷하게 맞춤" : "") +
@@ -401,7 +410,7 @@
         CAD.message("열 수 없어요: " + err.message);
       }
     };
-    reader.readAsText(file);
+    reader.readAsArrayBuffer(file);
   }
 
   function fileAction(a) {
