@@ -717,9 +717,40 @@ async function testCadDxf(browser) {
   await page.context().close();
 }
 
+// v11: 내 도면 목록 · 저장본 · 백업
+async function testCadFiles(browser) {
+  const page = await newPage(browser);
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  const r = await page.evaluate(async () => {
+    CAD.replaceDoc(CAD.newDoc()); CAD.state.doc.name = "도면A";
+    CAD.add({ type: "line", x1: 0, y1: 0, x2: 10, y2: 0 });
+    await CAD.files.saveNow();
+    const fidA = CAD.state.doc.fid;
+    CAD.replaceDoc(CAD.newDoc()); CAD.state.doc.name = "도면B";
+    CAD.add({ type: "circle", cx: 0, cy: 0, r: 5 }); CAD.add({ type: "circle", cx: 9, cy: 0, r: 5 });
+    await CAD.files.saveNow();
+    const l = await CAD.files.list();
+    await CAD.files.open(fidA);
+    const snaps = await CAD.files.snaps(fidA);
+    const n = await CAD.files.restore({ app: "web-cad-backup", files: [{ name: "도면C", entities: [], layers: [{ name: "0", color: "#888888" }] }] });
+    return { names: l.map((x) => x.name + ":" + x.count).sort().join(","), back: CAD.state.doc.entities.map((e) => e.type).join(), snaps: snaps.length, n, total: (await CAD.files.list()).length };
+  });
+  check("CAD v11: 내 도면 목록에 저장·열기", r.names === "도면A:1,도면B:2" && r.back === "line", JSON.stringify(r));
+  check("CAD v11: 자동 저장본 · 백업 불러오기", r.snaps >= 1 && r.n === 1 && r.total === 3, JSON.stringify(r));
+  await page.reload();
+  await page.waitForTimeout(800);
+  check("CAD v11: 다시 열어도 목록 남음", (await page.evaluate(async () => (await CAD.files.list()).length)) === 3);
+  await page.click("#btn-menu");
+  await page.waitForTimeout(300);
+  check("CAD v11: 파일 메뉴에 내 도면 목록", /도면A/.test(await page.textContent("#file-list")));
+  check("CAD v11: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
+  await page.context().close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

@@ -364,6 +364,11 @@
       try {
         const text = String(reader.result);
         if (/\.dxf$/i.test(file.name) || /^\s*0\s*\r?\n\s*SECTION/.test(text)) {
+          // DXF는 새 도면으로 열고 파일 이름을 도면 이름으로 (지금 도면은 '내 도면' 목록에 남음)
+          if (CAD.files) CAD.files.saveNow();
+          const nd = CAD.newDoc();
+          nd.name = file.name.replace(/\.dxf$/i, "");
+          CAD.replaceDoc(nd);
           const r = CAD.importDxf(text);
           CAD.zoomExtents();
           const sk = Object.keys(r.skippedTypes || {}).map(function (k) { return k + " " + r.skippedTypes[k]; }).join(", ");
@@ -389,7 +394,7 @@
 
   function fileAction(a) {
     if (a === "new") {
-      if (S.doc.entities.length && !window.confirm("지금 도면을 지우고 새로 시작할까요? (되돌리기로 복구 가능)")) return;
+      if (S.doc.entities.length && !window.confirm("새 도면을 시작할까요? 지금 도면은 '내 도면' 목록에 저장돼 있어요.")) return;
       CAD.replaceDoc(CAD.newDoc());
       CAD.zoomExtents();
       closeSheets();
@@ -546,6 +551,7 @@
         const k = ev.key.toLowerCase();
         if (k === "z") { ev.preventDefault(); if (ev.shiftKey) CAD.redo(); else CAD.undo(); }
         if (k === "y") { ev.preventDefault(); CAD.redo(); }
+        if (k === "s") { ev.preventDefault(); CAD.setTool(ev.shiftKey ? "saveas" : "qsave"); return; }
         if (currentView !== "2d") return;
         if (k === "a") { ev.preventDefault(); S.doc.entities.forEach(function (e) { if (CAD.layerVisible(e)) S.selection.add(e.id); }); CAD.changed(); }
         if (k === "c") { ev.preventDefault(); CAD.copyClip(false); }

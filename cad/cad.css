@@ -163,3 +163,13 @@ body.ai-open main { margin-bottom: 58dvh; }
 .keys td:first-child { white-space: nowrap; color: var(--sub); }
 .keys code, .keys kbd { background: #ffffff14; border-radius: 4px; padding: 1px 5px; font-size: 12px; margin: 1px; display: inline-block; }
 .keys p { font-size: 13px; line-height: 1.6; margin: 4px 0; }
+
+/* 내 도면 목록 */
+.file-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.file-row { display: flex; align-items: center; gap: 6px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
+.file-row.cur { border-color: var(--accent); }
+.file-row .fname { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.file-row .fname b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-row .fname span { font-size: 11px; color: var(--sub); }
+.file-row button { flex: none; padding: 5px 8px; font-size: 12px; }
+.snap-title { font-size: 12px; color: var(--sub); }

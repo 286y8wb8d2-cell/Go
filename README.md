@@ -296,5 +296,7 @@ backup.js     데이터 백업 (내보내기/불러오기)
   Space = Enter, 빈 Enter = 마지막 명령 다시, F3·F7·F8·F9·F10·F12, Ctrl+A/C/X/V, `?`·F1 = 단축키 표 (`cad/acad.js`). 도구 줄은 위, 도면·3D·해석 탭은 아래.
 - **v10 DXF 불러오기 강화:** 블록(BLOCK/INSERT·배열·속성), 타원, 스플라인(NURBS), 해치(폴리선·선·호·타원·스플라인 경계, 무늬 간격·각도), MTEXT(서식 제거·여러 줄·정렬),
   글자 회전·맞춤, 각도 치수, 솔리드, 지시선, 대칭 복사된 도형(돌출 -Z), 꺼진 층, 종이 공간 건너뜀, 단위 알림. 시험 파일은 `tests/fixtures/dxf/`.
+- **v11 데이터 안전:** 내 도면 목록(IndexedDB `web-cad`, 바뀔 때마다 저장, 이름·복제·삭제), 3분마다 저장본(도면마다 10개), 전체 백업 받기/불러오기,
+  `QSAVE`(Ctrl+S)·`SAVEAS`·`OPEN`·`NEW`. DXF 열기는 새 도면으로 (`cad/files.js`).
 - 파일: `cad/core.js`(데이터·도형 계산) `view2d.js`(화면·도구·명령줄) `export.js`(PDF·DXF·SVG) `view3d.js`(three.js·STL·OBJ) `edit.js`(편집 명령) `shapes.js`(새 도형) `blocks.js`(블록·도곽) `model3d.js`(회전체·불리언) `step.js`(STEP) `sim.js`(해석) `cfd3d.js`(3D 유체) `ai.js`(Claude) `app.js`(화면 연결)
 - 고치면 `cad/index.html`의 `?v=N`과 `data-version`을 올림. 테스트는 `tests/run.cjs`의 `testCad`·`testCadV7`.

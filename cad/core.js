@@ -17,6 +17,7 @@ window.CAD = window.CAD || {};
     return {
       app: "web-cad",
       version: 1,
+      fid: "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), // 내 도면 목록에서 쓰는 이름표
       name: "새 도면",
       layers: [{ name: "0", color: "#888888" }],
       current: "0",
