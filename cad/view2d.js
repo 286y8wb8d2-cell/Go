@@ -9,7 +9,7 @@
 (function () {
   const S = CAD.state;
   const view = { cx: 0, cy: 0, scale: 2 }; // scale = 화면 픽셀 / mm
-  const opts = { dyn: true, grid: true, gridSnap: false, osnap: true, ortho: false, polar: false, polarStep: 15, textSize: 10,
+  const opts = { dyn: true, lwt: true, grid: true, gridSnap: false, osnap: true, ortho: false, polar: false, polarStep: 15, textSize: 10,
     // 점 잡기 종류: 끝점·중간점·중심·사분점·교차점·수직·접점·근처
     snaps: { end: true, mid: true, center: true, quad: true, int: true, perp: true, tan: true, near: false } };
   try { Object.assign(opts.snaps, JSON.parse(localStorage.getItem("cad-snaps") || "{}")); } catch (e) {}
@@ -116,6 +116,9 @@
     c.strokeStyle = selected ? "#ffd84d" : color;
     c.fillStyle = selected ? "#ffd84d" : color;
     c.lineWidth = selected ? 2.2 : (o && o.lineWidth) || 1.4;
+    // 선 굵기 보기(LWT): mm → 화면 픽셀 (96dpi 기준)
+    const lw = opts.lwt && !selected && CAD.entityLw ? CAD.entityLw(e) : 0;
+    if (lw) c.lineWidth = Math.max(1, lw * 4.5) * ((o && o.lineWidth) || 1.4) / 1.4;
     c.setLineDash(selected ? [6, 4] : CAD.isDim(e) || e.type === "text" ? [] : DASH[CAD.layerLinetype(e)]);
     c.beginPath();
     switch (e.type) {
@@ -168,10 +171,10 @@
         break;
       case "dimdia":
       case "dimrad":
-        drawRadDim(c, e, tS);
+        drawRadDim(c, e, tS, scale);
         break;
       default:
-        drawPrims(c, e, tS, scale, selected);
+        drawPrims(c, e, tS, scale, selected, o && o.mono);
     }
     c.setLineDash([]);
   }
@@ -188,8 +191,9 @@
     c.stroke();
     // 화살표
     const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const AL = e.as ? Math.max(3, e.as * scale) : 8;
     [[a, ang], [b, ang + Math.PI]].forEach(function (q) {
-      const p = q[0], t = q[1], L = 8;
+      const p = q[0], t = q[1], L = AL;
       c.beginPath();
       c.moveTo(p[0], p[1]);
       c.lineTo(p[0] + L * Math.cos(t + 0.3), p[1] + L * Math.sin(t + 0.3));
@@ -201,19 +205,22 @@
     c.save();
     c.translate(m[0], m[1]);
     c.rotate((-g.angle * Math.PI) / 180);
-    c.font = "12px -apple-system, sans-serif";
+    c.font = (e.ts ? Math.max(6, e.ts * scale) : 12) + "px -apple-system, sans-serif";
     c.textAlign = "center";
     c.textBaseline = "bottom";
-    c.fillText(CAD.fmt(g.len), 0, -3);
+    c.fillText(CAD.fmt(g.len, e.dec), 0, -3);
     c.restore();
   }
 
   // 새 도형(shapes.js): 선·칠·글자 조각으로 그림
-  function drawPrims(c, e, tS, scale, selected) {
+  function drawPrims(c, e, tS, scale, selected, mono) {
     const P = CAD.prims && CAD.prims(e);
     if (!P) return;
-    const lw = c.lineWidth, dash = c.getLineDash();
+    const lw = c.lineWidth, dash = c.getLineDash(), col = c.strokeStyle;
+    // 블록 안 도형이 저마다 색을 가지면 그 색으로
+    const pc = function (x) { const k = x.color && !selected && !mono ? x.color : col; c.strokeStyle = k; c.fillStyle = k; };
     P.lines.forEach(function (l) {
+      pc(l);
       c.beginPath();
       c.lineWidth = l.thin && !selected ? 1 : lw;
       c.setLineDash(l.geo ? dash : selected ? dash : []);
@@ -223,6 +230,7 @@
     });
     c.setLineDash([]);
     P.fills.forEach(function (f) {
+      pc(f);
       c.beginPath();
       (f.loops || [f.pts]).forEach(function (lp) {
         lp.forEach(function (q, i) { const a = tS(q[0], q[1]); if (i) c.lineTo(a[0], a[1]); else c.moveTo(a[0], a[1]); });
@@ -233,6 +241,7 @@
     P.texts.forEach(function (t) {
       const a = tS(t.x, t.y), px = t.size * scale;
       if (px < 2.5) return; // 너무 작으면 생략 (멀리서 볼 때)
+      pc(t);
       c.save();
       c.translate(a[0], a[1]);
       if (t.angle) c.rotate((-t.angle * Math.PI) / 180);
@@ -252,16 +261,17 @@
     c.fill();
   }
 
-  function drawRadDim(c, e, tS) {
+  function drawRadDim(c, e, tS, scale) {
     const g = CAD.radGeometry(e);
     const s0 = tS(g.start[0], g.start[1]), tip = tS(g.tip[0], g.tip[1]), end = tS(g.end[0], g.end[1]);
     c.lineWidth = 1;
     c.moveTo(s0[0], s0[1]); c.lineTo(end[0], end[1]);
     c.stroke();
     const ang = Math.atan2(tip[1] - s0[1], tip[0] - s0[0]);
-    arrowHead(c, tip, ang, 8);
-    if (g.dia) arrowHead(c, s0, ang + Math.PI, 8);
-    c.font = "12px -apple-system, sans-serif";
+    const AL = e.as ? Math.max(3, e.as * scale) : 8;
+    arrowHead(c, tip, ang, AL);
+    if (g.dia) arrowHead(c, s0, ang + Math.PI, AL);
+    c.font = (e.ts ? Math.max(6, e.ts * scale) : 12) + "px -apple-system, sans-serif";
     c.textBaseline = "middle";
     c.textAlign = g.right ? "left" : "right";
     c.fillText(g.label, end[0] + (g.right ? 4 : -4), end[1]);

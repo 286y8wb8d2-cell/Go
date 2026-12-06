@@ -164,6 +164,12 @@ window.CAD = window.CAD || {};
       e.rev = Math.min(360, Number(src.rev)); e.axis = src.axis.map(Number);
     }
     if (["union", "subtract", "intersect"].indexOf(src.bop) >= 0 && Number(src.bto) > 0) { e.bop = src.bop; e.bto = Number(src.bto); }
+    // 오토캐드 도면 그대로: 도형마다 색·선 굵기(mm), 치수 글자·화살표 크기(mm)·소수 자리
+    if (typeof src.color === "string" && /^#[0-9a-f]{6}$/i.test(src.color)) e.color = src.color.toLowerCase();
+    if (Number(src.lw) > 0 && Number(src.lw) <= 3) e.lw = Number(src.lw);
+    if (Number(src.ts) > 0) e.ts = Number(src.ts);
+    if (Number(src.as) > 0) e.as = Number(src.as);
+    if (src.dec !== undefined && src.dec !== null && src.dec !== "" && Number(src.dec) >= 0 && Number(src.dec) <= 8) e.dec = Math.round(Number(src.dec));
     e.layer = src.layer && layerByName(src.layer) ? src.layer : state.doc.current;
     return e;
   }
@@ -222,6 +228,7 @@ window.CAD = window.CAD || {};
     return l;
   }
   function layerColor(e) {
+    if (e.color) return e.color; // 도형에 따로 정한 색이 먼저
     const l = layerByName(e.layer);
     return l ? l.color : "#888888";
   }
@@ -427,12 +434,19 @@ window.CAD = window.CAD || {};
       tip: [e.cx + e.r * ux, e.cy + e.r * uy],
       tail: dia ? [e.cx - e.r * ux, e.cy - e.r * uy] : null,
       end: [e.cx + (e.r + out) * ux, e.cy + (e.r + out) * uy],
-      label: (dia ? "Ø" : "R") + fmt(dia ? e.r * 2 : e.r),
+      label: (dia ? "Ø" : "R") + fmt(dia ? e.r * 2 : e.r, e.dec),
       right: ux >= 0,
     };
   }
 
-  function fmt(n) {
+  // 선 굵기(mm): 도형 → 층 → 없음
+  function entityLw(e) {
+    if (e.lw) return e.lw;
+    const l = layerByName(e.layer);
+    return l && l.lw ? l.lw : 0;
+  }
+  function fmt(n, dec) {
+    if (typeof dec === "number" && dec >= 0) return Number(n).toFixed(dec);
     const r = Math.round(n * 100) / 100;
     return String(r);
   }
@@ -892,6 +906,7 @@ window.CAD = window.CAD || {};
     layerByName: layerByName,
     addLayer: addLayer,
     layerColor: layerColor,
+    entityLw: entityLw,
     layerVisible: layerVisible,
     isClosed: isClosed,
     outline: outline,

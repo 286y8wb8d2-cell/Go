@@ -41,6 +41,7 @@
     const lines = [], texts = [], fills = [];
     list.forEach(function (e) {
       const color = paperColor(CAD.layerColor(e), mono);
+      const elw = CAD.entityLw(e) || undefined;
       if (e.type === "text") { texts.push({ x: e.x, y: e.y, size: e.size, text: e.text, angle: e.angle || 0, color: color }); return; }
       if (e.type === "dim") {
         const g = CAD.dimGeometry(e);
@@ -48,50 +49,51 @@
         lines.push({ pts: [[e.x1, e.y1], [g.a[0] + g.nx * ext, g.a[1] + g.ny * ext]], color: color, thin: true });
         lines.push({ pts: [[e.x2, e.y2], [g.b[0] + g.nx * ext, g.b[1] + g.ny * ext]], color: color, thin: true });
         lines.push({ pts: [g.a, g.b], color: color, thin: true });
-        const L = Math.min(g.len * 0.15, 3.5);
+        const L = e.as || Math.min(g.len * 0.15, 3.5);
         const ux = (g.b[0] - g.a[0]) / (g.len || 1), uy = (g.b[1] - g.a[1]) / (g.len || 1);
         [[g.a, 1], [g.b, -1]].forEach(function (q) {
           const p = q[0], s = q[1], w = L * 0.3;
           fills.push({ pts: [p, [p[0] + s * ux * L - uy * w, p[1] + s * uy * L + ux * w], [p[0] + s * ux * L + uy * w, p[1] + s * uy * L - ux * w]], color: color });
         });
-        const size = Math.max(Math.min(g.len * 0.08, 10), 2.5);
-        const tw = CAD.fmt(g.len).length * size * 0.6;
+        const size = e.ts || Math.max(Math.min(g.len * 0.08, 10), 2.5);
+        const tw = CAD.fmt(g.len, e.dec).length * size * 0.6;
         const a = (g.angle * Math.PI) / 180;
         const off = size * 0.4;
         texts.push({
           x: g.mid[0] - Math.cos(a) * tw / 2 - Math.sin(a) * off,
           y: g.mid[1] - Math.sin(a) * tw / 2 + Math.cos(a) * off,
-          size: size, text: CAD.fmt(g.len), angle: g.angle, color: color, dim: true, mid: g.mid,
+          size: size, text: CAD.fmt(g.len, e.dec), angle: g.angle, color: color, dim: true, mid: g.mid, ts: e.ts,
         });
         return;
       }
       if (e.type === "dimdia" || e.type === "dimrad") {
         const g = CAD.radGeometry(e);
         lines.push({ pts: [g.start, g.end], color: color, thin: true });
-        const L = Math.min(e.r * 0.5, 3.5), w = L * 0.3;
+        const L = e.as || Math.min(e.r * 0.5, 3.5), w = L * 0.3;
         const heads = [[g.tip, 1]];
         if (g.dia) heads.push([g.start, -1]);
         heads.forEach(function (q) {
           const p = q[0], k = q[1], ux = g.ux * k, uy = g.uy * k;
           fills.push({ pts: [p, [p[0] - ux * L - uy * w, p[1] - uy * L + ux * w], [p[0] - ux * L + uy * w, p[1] - uy * L - ux * w]], color: color });
         });
-        const size = Math.max(Math.min(e.r * 0.5, 10), 2.5);
+        const size = e.ts || Math.max(Math.min(e.r * 0.5, 10), 2.5);
         const tw = g.label.length * size * 0.6;
-        texts.push({ x: g.right ? g.end[0] + size * 0.3 : g.end[0] - size * 0.3 - tw, y: g.end[1] - size * 0.35, size: size, text: g.label, angle: 0, color: color, rad: { anchor: g.end, right: g.right } });
+        texts.push({ x: g.right ? g.end[0] + size * 0.3 : g.end[0] - size * 0.3 - tw, y: g.end[1] - size * 0.35, size: size, text: g.label, angle: 0, color: color, ts: e.ts, rad: { anchor: g.end, right: g.right } });
         return;
       }
       const P = CAD.prims && CAD.prims(e);
       if (P) {
         const lt0 = CAD.layerLinetype(e);
-        P.lines.forEach(function (l) { lines.push({ pts: l.pts, closed: l.closed, color: color, thin: l.thin, lt: l.geo ? lt0 : undefined }); });
-        P.fills.forEach(function (f) { fills.push({ pts: f.pts || f.loops[0], loops: f.loops, color: color }); });
-        P.texts.forEach(function (t) { texts.push(Object.assign({}, t, { color: color })); });
+        const pcol = function (x) { return x.color ? paperColor(x.color, mono) : color; };
+        P.lines.forEach(function (l) { lines.push({ pts: l.pts, closed: l.closed, color: pcol(l), thin: l.thin, lt: l.geo ? lt0 : undefined, lw: l.thin ? undefined : elw }); });
+        P.fills.forEach(function (f) { fills.push({ pts: f.pts || f.loops[0], loops: f.loops, color: pcol(f) }); });
+        P.texts.forEach(function (t) { texts.push(Object.assign({}, t, { color: pcol(t) })); });
         return;
       }
       const lt = CAD.layerLinetype(e);
-      if (e.type === "circle") { lines.push({ pts: CAD.outline(e, 96), closed: true, color: color, lt: lt }); return; }
-      if (e.type === "arc") { lines.push({ pts: CAD.outline(e, Math.max(8, Math.round(CAD.arcSweep(e) / 3))), color: color, lt: lt }); return; }
-      lines.push({ pts: CAD.outline(e), closed: CAD.isClosed(e), color: color, lt: lt });
+      if (e.type === "circle") { lines.push({ pts: CAD.outline(e, 96), closed: true, color: color, lt: lt, lw: elw }); return; }
+      if (e.type === "arc") { lines.push({ pts: CAD.outline(e, Math.max(8, Math.round(CAD.arcSweep(e) / 3))), color: color, lt: lt, lw: elw }); return; }
+      lines.push({ pts: CAD.outline(e), closed: CAD.isClosed(e), color: color, lt: lt, lw: elw });
     });
     return { lines: lines, texts: texts, fills: fills };
   }
@@ -188,7 +190,7 @@
     flat.lines.forEach(function (l) {
       const d = PDASH[l.lt];
       c += (d ? "[" + d.map(function (v) { return (v * PT).toFixed(2); }).join(" ") + "] 0 d " : "[] 0 d ");
-      c += l.color.map(function (v) { return v.toFixed(3); }).join(" ") + " RG " + (l.thin ? "0.25" : l.lt === "center" || l.lt === "phantom" ? "0.25" : "0.5") + " w ";
+      c += l.color.map(function (v) { return v.toFixed(3); }).join(" ") + " RG " + (l.lw ? (l.lw * PT).toFixed(2) : l.thin ? "0.25" : l.lt === "center" || l.lt === "phantom" ? "0.25" : "0.5") + " w ";
       l.pts.forEach(function (p, i) { const q = P(p[0], p[1]); c += q[0] + " " + q[1] + (i ? " l " : " m "); });
       c += l.closed ? "h S\n" : "S\n";
     });
@@ -204,7 +206,7 @@
     flat.texts.forEach(function (t) {
       if (t.dim) {
         // 치수 글자는 종이 위 2.5mm로 고정하고 치수선 가운데 위에
-        const size = 2.5, a = (t.angle * Math.PI) / 180, tw = t.text.length * size * 0.55;
+        const size = t.ts ? Math.max(1, t.ts * s) : 2.5, a = (t.angle * Math.PI) / 180, tw = t.text.length * size * 0.55;
         const m = P(t.mid[0], t.mid[1]);
         const px = Number(m[0]) + (-Math.cos(a) * tw / 2 - Math.sin(a) * size * 0.4) * PT;
         const py = Number(m[1]) + (-Math.sin(a) * tw / 2 + Math.cos(a) * size * 0.4) * PT;
@@ -212,7 +214,7 @@
         return;
       }
       if (t.rad) {
-        const size = 2.5, tw = t.text.length * size * 0.55;
+        const size = t.ts ? Math.max(1, t.ts * s) : 2.5, tw = t.text.length * size * 0.55;
         const m = P(t.rad.anchor[0], t.rad.anchor[1]);
         const px = Number(m[0]) + (t.rad.right ? 0.8 : -0.8 - tw) * PT, py = Number(m[1]) - size * 0.35 * PT;
         c += pdfText(t, [px.toFixed(2), py.toFixed(2)], size * PT, images);
@@ -357,6 +359,33 @@
     if (!a || n === 7) return null;
     return "#" + a[1].map(function (v) { return v.toString(16).padStart(2, "0"); }).join("");
   }
+  // 오토캐드 색 번호(1~255) 전체 → #rrggbb (10~249는 색상 24가지 × 밝기 5단계 × 진하기 2단계)
+  const ACI_GRAY = [51, 80, 105, 130, 190, 255];
+  function aciHex(n) {
+    n = Math.abs(n);
+    let rgb;
+    const fixed = ACI.find(function (x) { return x[0] === n && n < 10; });
+    if (fixed) rgb = fixed[1];
+    else if (n >= 250 && n <= 255) { const v = ACI_GRAY[n - 250]; rgb = [v, v, v]; }
+    else if (n >= 10 && n <= 249) {
+      const hue = (Math.floor(n / 10) - 1) * 15, k = n % 10, V = [255, 165, 127, 76, 38][Math.floor(k / 2)], sat = k % 2 ? 0.5 : 1;
+      const f = function (m) { const kk = (m + hue / 60) % 6; return V * (1 - sat * Math.max(0, Math.min(kk, 4 - kk, 1))); };
+      rgb = [f(5), f(3), f(1)].map(Math.round);
+    } else return null;
+    return "#" + rgb.map(function (v) { return v.toString(16).padStart(2, "0"); }).join("");
+  }
+  const DXF_LW = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
+  function dxfLw(mm) {
+    const v = mm * 100;
+    return DXF_LW.reduce(function (a, b) { return Math.abs(b - v) < Math.abs(a - v) ? b : a; }, 25);
+  }
+  // 도형 색·굵기 → DXF 코드 (62 가까운 색 번호 + 420 정확한 색, 370 선 굵기)
+  function styleCodes(e) {
+    const out = [];
+    if (e.color) out.push([62, toAci(e.color)], [420, parseInt(e.color.slice(1), 16)]);
+    if (e.lw) out.push([370, dxfLw(e.lw)]);
+    return out.length ? out : null;
+  }
 
   function dxfText(s) {
     // 오토캐드 특수 기호: %%c=Ø, %%d=°, %%p=±
@@ -382,7 +411,11 @@
     const L = [], BL = [], EN = [];
     let T = L; // 지금 적는 곳 (머리·표 / 블록 / 도형)
     // R12 DXF는 한글을 \U+XXXX 형태로 적어야 오토캐드에서 깨지지 않음
-    function g(code, val) { T.push(String(code), typeof val === "number" ? String(Math.round(val * 1e6) / 1e6) : dxfText(String(val))); }
+    let sty = null;
+    function g(code, val) {
+      T.push(String(code), typeof val === "number" ? String(Math.round(val * 1e6) / 1e6) : dxfText(String(val)));
+      if (code === 8 && sty && T === EN) sty.forEach(function (p) { T.push(String(p[0]), String(p[1])); });
+    }
     const ex = CAD.extents() || [0, 0, 100, 100];
     const size = Math.max(ex[2] - ex[0], ex[3] - ex[1], 1);
     // 선 종류 축척: 도면 크기에 맞게 (A4에 꽉 차게 출력했을 때 점선 간격이 보기 좋도록)
@@ -408,6 +441,7 @@
     S.doc.layers.forEach(function (l) {
       const lt = DXF_LTYPES[l.lt] || DXF_LTYPES.continuous;
       g(0, "LAYER"); g(2, l.name); g(70, 0); g(62, l.hidden ? -toAci(l.color) : toAci(l.color)); g(6, lt[0]);
+      if (l.lw) g(370, dxfLw(l.lw));
     });
     g(0, "ENDTAB");
     g(0, "TABLE"); g(2, "STYLE"); g(70, 1);
@@ -433,9 +467,11 @@
       return (bnames[name] = ok);
     }
     function writePrims(P, lay, zz) {
+      // 블록 안 도형의 색 (블록 정의 안에서만; 바깥 도형은 sty가 넣음)
+      const c8 = function (x) { g(8, lay); if (T !== EN && x.color) { g(62, toAci(x.color)); g(420, parseInt(x.color.slice(1), 16)); } };
       P.lines.forEach(function (l) {
-        if (l.pts.length === 2 && !l.closed) { g(0, "LINE"); g(8, lay); g(10, l.pts[0][0]); g(20, l.pts[0][1]); g(30, zz); g(11, l.pts[1][0]); g(21, l.pts[1][1]); g(31, zz); return; }
-        g(0, "POLYLINE"); g(8, lay); g(66, 1); g(10, 0); g(20, 0); g(30, zz); g(70, l.closed ? 1 : 0);
+        if (l.pts.length === 2 && !l.closed) { g(0, "LINE"); c8(l); g(10, l.pts[0][0]); g(20, l.pts[0][1]); g(30, zz); g(11, l.pts[1][0]); g(21, l.pts[1][1]); g(31, zz); return; }
+        g(0, "POLYLINE"); c8(l); g(66, 1); g(10, 0); g(20, 0); g(30, zz); g(70, l.closed ? 1 : 0);
         l.pts.forEach(function (q) { g(0, "VERTEX"); g(8, lay); g(10, q[0]); g(20, q[1]); g(30, zz); });
         g(0, "SEQEND"); g(8, lay);
       });
@@ -443,13 +479,14 @@
         const q = f.pts;
         if (!q || q.length < 3) return;
         const q3 = q[3] || q[2];
-        g(0, "SOLID"); g(8, lay); g(10, q[0][0]); g(20, q[0][1]); g(30, zz); g(11, q[1][0]); g(21, q[1][1]); g(31, zz);
+        g(0, "SOLID"); c8(f); g(10, q[0][0]); g(20, q[0][1]); g(30, zz); g(11, q[1][0]); g(21, q[1][1]); g(31, zz);
         g(12, q3[0]); g(22, q3[1]); g(32, zz); g(13, q[2][0]); g(23, q[2][1]); g(33, zz);
       });
-      P.texts.forEach(function (t) { g(0, "TEXT"); g(8, lay); g(10, t.x); g(20, t.y); g(30, zz); g(40, t.size); g(1, t.text); if (t.angle) g(50, t.angle); });
+      P.texts.forEach(function (t) { g(0, "TEXT"); c8(t); g(10, t.x); g(20, t.y); g(30, zz); g(40, t.size); g(1, t.text); if (t.angle) g(50, t.angle); });
     }
     S.doc.entities.forEach(function (e) {
       const z = e.z || 0;
+      sty = styleCodes(e);
       // 3D를 면으로 넣을 때는 두께(39)를 빼서 겹치지 않게
       function head(type) { g(0, type); g(8, e.layer); if (e.height && !options.with3d) g(39, e.height); }
       function poly(pts, closed, bulges) {
@@ -547,6 +584,7 @@
         }
       }
     });
+    sty = null;
     if (options.with3d && CAD.meshTriangles) {
       CAD.meshTriangles().forEach(function (m) {
         m.tris.forEach(function (t) {
@@ -576,6 +614,10 @@
     const layers = {}, blocks = {}, skippedTypes = {};
     const out = [];
     let section = null, i = 0, skipped = 0, paper = 0, units = 0;
+    const paperEnts = [];
+    // 치수 스타일: 기본값(헤더 $DIM…) + 스타일 표(DIMSTYLE) + 치수마다 덮어쓴 값(XDATA DSTYLE)
+    const dimHdr = { 140: 2.5, 41: 2.5, 40: 1 }, dimStyles = {};
+    const HDR_DIM = { $DIMTXT: 140, $DIMASZ: 41, $DIMSCALE: 40, $DIMDEC: 271 };
     function readEntity() {
       const type = pairs[i][1];
       const d = { type: type, codes: [] };
@@ -719,6 +761,12 @@
       const layer = val(d, 8, "0");
       if (!(layer in layers)) layers[layer] = null;
       const base = { layer: layer };
+      // 도형마다 색(420 정확한 색 > 62 색 번호, 256=층 따름 0=블록 따름)과 선 굵기(370, 1/100 mm)
+      const tc = val(d, 420, null), ci = parseInt(val(d, 62, "256"), 10);
+      if (tc !== null && isFinite(parseInt(tc, 10))) base.color = "#" + (parseInt(tc, 10) & 0xffffff).toString(16).padStart(6, "0");
+      else if (ci >= 1 && ci <= 255) { const hx = aciHex(ci); if (hx) base.color = hx; }
+      const lwv = parseInt(val(d, 370, "-1"), 10);
+      if (lwv > 0) base.lw = lwv / 100;
       const h = num(d, 39, 0);
       if (h) base.height = Math.abs(h);
       const z = num(d, 30, 0);
@@ -805,6 +853,13 @@
         const kind = parseInt(val(d, 70, "0"), 10) & 7;
         const P = function (c) { return [num(d, c, 0), num(d, c + 10, 0)]; };
         delete base.z; delete base.height;
+        const ds = Object.assign({}, dimHdr, dimStyles[String(val(d, 3, "STANDARD")).toUpperCase()] || {});
+        const xi = d.codes.findIndex(function (c) { return c[0] === 1000 && /^DSTYLE$/i.test(c[1]); });
+        if (xi >= 0) for (let k = xi + (d.codes[xi + 1] && d.codes[xi + 1][0] === 1002 ? 2 : 1); k + 1 < d.codes.length && d.codes[k][0] === 1070; k += 2) ds[parseInt(d.codes[k][1], 10)] = parseFloat(d.codes[k + 1][1]);
+        const dsc = ds[40] > 0 ? ds[40] : 1;
+        if (ds[140] > 0) base.ts = ds[140] * dsc;
+        if (ds[41] > 0) base.as = ds[41] * dsc;
+        if (ds[271] >= 0) base.dec = ds[271];
         if (kind === 0 || kind === 1) {
           const a = P(13), q = P(10);
           let b = P(14);
@@ -927,10 +982,22 @@
       if (p[0] === 0 && p[1] === "SECTION") { section = pairs[i + 1] && pairs[i + 1][1]; i += 2; continue; }
       if (p[0] === 0 && p[1] === "ENDSEC") { section = null; i++; continue; }
       if (p[0] === 9 && p[1] === "$INSUNITS" && section === "HEADER") { units = parseInt(pairs[i + 1][1], 10) || 0; i += 2; continue; }
+      if (p[0] === 9 && HDR_DIM[p[1]] && section === "HEADER") { const v = parseFloat(pairs[i + 1][1]); if (isFinite(v)) dimHdr[HDR_DIM[p[1]]] = v; i += 2; continue; }
+      if (p[0] === 0 && section === "TABLES" && p[1] === "DIMSTYLE") {
+        const d = readEntity();
+        const st = {};
+        [140, 41, 40, 271].forEach(function (c) { const v = parseFloat(val(d, c, "")); if (isFinite(v)) st[c] = v; });
+        dimStyles[String(val(d, 2, "")).toUpperCase()] = st;
+        continue;
+      }
       if (p[0] === 0 && section === "TABLES" && p[1] === "LAYER") {
         const d = readEntity();
         const name = val(d, 2, "0");
-        layers[name] = { color: fromAci(Math.abs(parseInt(val(d, 62, "7"), 10))), lt: String(val(d, 6, "CONTINUOUS")).toUpperCase(), off: parseInt(val(d, 62, "7"), 10) < 0 };
+        const lc = Math.abs(parseInt(val(d, 62, "7"), 10)), ltc = val(d, 420, null), llw = parseInt(val(d, 370, "-3"), 10);
+        layers[name] = {
+          color: ltc !== null ? "#" + (parseInt(ltc, 10) & 0xffffff).toString(16).padStart(6, "0") : lc === 7 ? null : aciHex(lc),
+          lt: String(val(d, 6, "CONTINUOUS")).toUpperCase(), off: parseInt(val(d, 62, "7"), 10) < 0, lw: llw > 0 ? llw / 100 : 0,
+        };
         continue;
       }
       if (p[0] === 0 && section === "BLOCKS") {
@@ -946,19 +1013,19 @@
       }
       if (p[0] === 0 && section === "ENTITIES") {
         const d = readFull();
-        if (val(d, 67, "0") === "1") { paper++; continue; } // 종이 공간(배치)
+        if (val(d, 67, "0") === "1") { paper++; conv(d, paperEnts); continue; } // 종이 공간(배치): 숨긴 "배치" 층으로
         conv(d, out);
         continue;
       }
       i++;
     }
-    return { entities: out, layers: layers, blocks: blocks, skipped: skipped, skippedTypes: skippedTypes, paper: paper, units: units };
+    return { entities: out, paperEntities: paperEnts, layers: layers, blocks: blocks, skipped: skipped, skippedTypes: skippedTypes, paper: paper, units: units };
   }
 
   const DXF_UNITS = { 1: "인치", 2: "피트", 4: "mm", 5: "cm", 6: "m" };
   function importDxf(text) {
     const r = parseDxf(text);
-    if (!r.entities.length) throw new Error("DXF에서 읽을 수 있는 도형이 없어요");
+    if (!r.entities.length && !r.paperEntities.length) throw new Error("DXF에서 읽을 수 있는 도형이 없어요");
     CAD.checkpoint();
     const S2 = CAD.state;
     const LT = { CENTER: "center", CENTER2: "center", CENTERX2: "center", HIDDEN: "hidden", HIDDEN2: "hidden", DASHED: "hidden", DASHED2: "hidden", PHANTOM: "phantom", DASHDOT: "center" };
@@ -967,7 +1034,14 @@
       const l = CAD.addLayer(name, info.color || undefined);
       if (LT[info.lt]) l.lt = LT[info.lt];
       if (info.off) l.hidden = true;
+      if (info.lw) l.lw = info.lw;
     });
+    // 배치(종이 공간) 도형: 표제란 등. 모형과 섞이지 않게 "배치" 층에 숨겨 둠 (층 창에서 켜면 보임)
+    if (r.paperEntities.length) {
+      const pl = CAD.addLayer("배치", "#9aa0a6");
+      pl.hidden = true;
+      r.paperEntities.forEach(function (e) { e.layer = "배치"; });
+    }
     // 블록 정의 (기준점이 (0,0)이 되게)
     const blocks = S2.doc.blocks || (S2.doc.blocks = {});
     let bad = 0;
@@ -985,7 +1059,7 @@
     });
     // 도형은 한 번에 넣고 마지막에 한 번만 다시 그림 (큰 도면도 빠르게)
     let n = 0, approx = 0;
-    r.entities.forEach(function (src) {
+    r.entities.concat(r.paperEntities).forEach(function (src) {
       try {
         if (src._nonUniform) approx++;
         const e = CAD.normalize(src);
@@ -995,7 +1069,7 @@
       } catch (err) { bad++; }
     });
     CAD.changed();
-    return { count: n, skipped: r.skipped + bad, skippedTypes: r.skippedTypes, blocks: Object.keys(r.blocks).length, paper: r.paper, units: DXF_UNITS[r.units] || "", approx: approx };
+    return { count: n - r.paperEntities.length, skipped: r.skipped + bad, skippedTypes: r.skippedTypes, blocks: Object.keys(r.blocks).length, paper: r.paper, units: DXF_UNITS[r.units] || "", approx: approx };
   }
 
   // ---------- AI에게 보여 줄 그림 ----------

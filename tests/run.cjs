@@ -772,9 +772,50 @@ async function testCadDesktop(browser) {
   await page.context().close();
 }
 
+async function testCadStyles(browser) {
+  const page = await newPage(browser);
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  const txt = require("fs").readFileSync(require("path").join(__dirname, "fixtures", "dxf", "styles.dxf"), "utf8");
+  const r = await page.evaluate((t) => {
+    CAD.replaceDoc(CAD.newDoc());
+    const res = CAD.importDxf(t);
+    const E = CAD.state.doc.entities, L = E.filter((e) => e.type === "line" && e.layer !== "배치"), D = E.filter((e) => e.type === "dim");
+    const lay = CAD.layerByName("OUTLINE"), pl = CAD.layerByName("배치");
+    const out = CAD.makeDxf({});
+    // 다시 읽어도 색·굵기가 그대로인지
+    CAD.replaceDoc(CAD.newDoc()); CAD.importDxf(out);
+    const L2 = CAD.state.doc.entities.filter((e) => e.type === "line");
+    return { count: res.count, paper: res.paper, c: L.map((e) => e.color || "-"), lw: L.map((e) => CAD.entityLw(e)), layColor: lay && lay.color,
+      ts: D.map((e) => e.ts), as: D.map((e) => e.as), dec: D.map((e) => e.dec), pl: pl && pl.hidden, back: L2.map((e) => (e.color || "-") + "/" + (e.lw || 0)).join(",") };
+  }, txt);
+  check("CAD v13: DXF 도형 색 (색 번호·정확한 색·층 따름)", r.c.join() === "#00ff00,#123456,-" && r.layColor === "#ff0000", JSON.stringify(r));
+  check("CAD v13: 선 굵기 (도형·층)", r.lw.join() === "0.7,0.5,0.5", JSON.stringify(r.lw));
+  check("CAD v13: 치수 스타일 (글자·화살표·소수 자리·덮어쓰기)", r.ts.join() === "10,14" && r.as[0] === 4 && r.dec[0] === 1, JSON.stringify([r.ts, r.as, r.dec]));
+  check("CAD v13: 배치 도형은 숨긴 '배치' 층에", r.paper === 1 && r.pl === true && r.count === 5, JSON.stringify(r));
+  check("CAD v13: DXF로 저장해도 색·굵기 유지", /#00ff00\/0\.7/.test(r.back) && /#123456/.test(r.back), r.back);
+  // 화면에 실제로 그 색으로 그려지는지 (가운데 굵은 초록 선)
+  await page.evaluate(() => { CAD.replaceDoc(CAD.newDoc()); CAD.add({ type: "line", x1: -1000, y1: 0, x2: 1000, y2: 0, color: "#00ff00", lw: 1 }); CAD.view.cx = 0; CAD.view.cy = 0; CAD.changed(); });
+  await page.waitForTimeout(150);
+  const px = await page.evaluate(() => {
+    const c = document.getElementById("cad-canvas"), g = c.getContext("2d"), d = g.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 1] > 200 && d[i] < 80 && d[i + 2] < 80) n++;
+    return n;
+  });
+  check("CAD v13: 화면에 도형 색으로 그림", px > 500, String(px));
+  await page.click("#props-toggle").catch(() => {});
+  await page.evaluate(() => { CAD.state.selection.add(CAD.state.doc.entities[0].id); CAD.changed(); });
+  await page.waitForTimeout(100);
+  const hasProps = await page.evaluate(() => Boolean(document.querySelector('#props [data-prop="color"]') && document.querySelector('#props [data-prop="lw"]')));
+  check("CAD v13: 속성 창에 색·선 굵기", hasProps);
+  check("CAD v13: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
+  await page.context().close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

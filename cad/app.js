@@ -57,6 +57,14 @@
       html += '<div class="props-grid"><label>층<select data-prop="layer">' + S.doc.layers.map(function (l) {
         return '<option' + (common("layer") === l.name ? " selected" : "") + ">" + esc(l.name) + "</option>";
       }).join("") + "</select></label>";
+      // 색(층 따름 / 직접) · 선 굵기(층 따름 / mm) — 오토캐드 ByLayer와 같음
+      const cc = common("color"), cl = common("lw");
+      const COLS = [["", "층 따름"], ["#ff0000", "빨강"], ["#ffff00", "노랑"], ["#00ff00", "초록"], ["#00ffff", "하늘"], ["#0000ff", "파랑"], ["#ff00ff", "자주"], ["#ffffff", "흰색"], ["#808080", "회색"]];
+      if (cc && !COLS.some(function (c) { return c[0] === cc; })) COLS.push([cc, cc]);
+      html += '<label>색<select data-prop="color">' + COLS.map(function (c) { return '<option value="' + c[0] + '"' + (cc === c[0] ? " selected" : "") + ">" + c[1] + "</option>"; }).join("") + "</select></label>";
+      const LWS = ["", 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1, 1.4, 2];
+      if (cl && LWS.indexOf(cl) < 0) LWS.push(cl);
+      html += '<label>선 굵기<select data-prop="lw">' + LWS.map(function (v) { return '<option value="' + v + '"' + (cl === v ? " selected" : "") + ">" + (v === "" ? "층 따름" : v + " mm") + "</option>"; }).join("") + "</select></label>";
       const mats = CAD.MATERIALS, cm = common("mat");
       html += '<label>재질<select data-prop="mat"><option value="">(없음)</option>' + Object.keys(mats).map(function (k) {
         return '<option value="' + k + '"' + (cm === k ? " selected" : "") + ">" + mats[k].name + "</option>";
@@ -92,6 +100,7 @@
       const k = t.dataset.prop;
       sel.forEach(function (e) {
         if (k === "layer") e.layer = t.value;
+        else if (k === "color") { if (t.value) e.color = t.value; else delete e.color; }
         else if (k === "mat") {
           // 재질을 고르면 대표값을 채움 (값은 따로 고칠 수 있음)
           const m = CAD.MATERIALS[t.value];
@@ -377,7 +386,7 @@
           const sk = Object.keys(r.skippedTypes || {}).map(function (k) { return k + " " + r.skippedTypes[k]; }).join(", ");
           CAD.message("DXF에서 도형 " + r.count + "개" + (r.blocks ? " · 블록 " + r.blocks + "종류" : "") + "를 불러왔어요" +
             (r.units && r.units !== "mm" ? "\n⚠ 도면 단위가 " + r.units + "예요 (숫자는 그대로, mm로 읽음)" : "") +
-            (r.paper ? "\n종이 공간(배치) 도형 " + r.paper + "개는 건너뜀" : "") +
+            (r.paper ? "\n배치(종이) 도형 " + r.paper + "개는 숨긴 '배치' 층에 (층 창에서 켜기)" : "") +
             (r.approx ? "\n가로·세로 배율이 다른 블록 " + r.approx + "개는 비슷하게 맞춤" : "") +
             (r.skipped ? "\n못 읽은 것 " + r.skipped + "개" + (sk ? " (" + sk + ")" : "") : ""));
         } else {
@@ -575,7 +584,7 @@
   }
 
   // 켜기/끄기 (버튼·F키 같이)
-  const OPT_NAMES = { osnap: "점 잡기", grid: "격자", ortho: "직교", gridSnap: "격자 스냅", polar: "극좌표 추적", dyn: "동적 입력" };
+  const OPT_NAMES = { osnap: "점 잡기", grid: "격자", ortho: "직교", gridSnap: "격자 스냅", polar: "극좌표 추적", dyn: "동적 입력", lwt: "선 굵기 보기" };
   function toggleOpt(name, say) {
     CAD.opts[name] = !CAD.opts[name];
     if (name === "ortho" && CAD.opts.ortho) CAD.opts.polar = false; // 오토캐드처럼 직교와 극좌표는 하나만

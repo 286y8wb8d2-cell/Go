@@ -81,9 +81,13 @@
       expand(e).forEach(function (c) {
         const P = c.type === "hatch" || CAD.shapeDef(c.type) ? CAD.prims(c, o) : piecesOf(c);
         if (!P) return;
-        out.lines = out.lines.concat(P.lines);
-        out.fills = out.fills.concat(P.fills);
-        out.texts = out.texts.concat(P.texts);
+        // 색: 도형 자체 색 → (0층이 아니면) 그 층 색 → 블록(삽입) 색을 따름
+        const lay = c.layer && c.layer !== "0" && CAD.layerByName ? CAD.layerByName(c.layer) : null;
+        const col = c.color || (lay && lay.color) || null;
+        const tag = function (x) { return col && !x.color ? Object.assign({}, x, { color: col }) : x; };
+        out.lines = out.lines.concat(P.lines.map(tag));
+        out.fills = out.fills.concat(P.fills.map(tag));
+        out.texts = out.texts.concat(P.texts.map(tag));
       });
       return out;
     },

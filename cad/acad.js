@@ -182,7 +182,7 @@
   };
 
   // ---------- 속성 복사 MATCHPROP ----------
-  const MATCH = ["layer", "height", "z", "mat", "eps", "k", "mu"];
+  const MATCH = ["layer", "color", "lw", "height", "z", "mat", "eps", "k", "mu"];
   T.matchprop = {
     label: "속성 복사", alias: ["MA", "MATCHPROP", "PAINTER"],
     start: function () { return { name: "matchprop", src: null, prompt: "속성(층·두께·재질)을 가져올 도형을 누르세요" }; },
@@ -237,6 +237,7 @@
   opener("layer", "층", ["LA", "LAYER"], click("btn-menu"));
   opener("osnap", "점 잡기 설정", ["OS", "OSNAP", "SE", "DS", "DSETTINGS"], click("btn-snaps"));
   opener("props", "속성 창", ["PR", "PROPERTIES", "CH", "MO", "PROPS"], click("props-toggle"));
+  opener("lwt", "선 굵기 보기", ["LWT", "LWDISPLAY", "LW", "LWEIGHT"], function () { CAD.toggleOpt("lwt", true); });
   opener("keys", "단축키", ["?", "HELP", "KEYS", "단축키"], function () { showKeys(); });
 
   // ---------- 오토캐드 기본 별칭 더하기 (acad.pgp) ----------
