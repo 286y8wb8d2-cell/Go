@@ -303,5 +303,6 @@ backup.js     데이터 백업 (내보내기/불러오기)
 - **v14 DWG 바로 열기:** `.dwg`를 고르면 처음 한 번 변환기(LibreDWG wasm, `@mlightcad/libredwg-web` 0.9.10, 약 8MB, GPL-3.0)를 jsDelivr에서 받아 SHA-256 지문을 확인한 뒤 DWG→DXF로 바꿔 읽음. 받은 변환기는 브라우저 Cache에 저장(다음부터 바로·오프라인). 저장소에는 변환기를 넣지 않음 (`cad/dwg.js`). 옛 한국어 DXF(EUC-KR)도 글자 깨짐 없이.
 - **v15:** 마우스 쓰는 넓은 화면에서 도구 줄이 넘치면 다음 줄로(잘림 없음), 휠로 도구 줄 옆으로 넘기기. 광고 자리(`cad/ads.js`, 파일 메뉴 맨 아래 한 곳) — ID를 채우기 전에는 아무것도 불러오지 않음.
 - **v16 상자로 고르기:** 마우스 왼쪽 끌기 = 선택 상자 (왼→오른 파란 상자: 다 들어간 도형, 오른→왼 초록 점선: 걸친 도형까지, Shift+끌기: 빼기). 화면 이동은 휠·오른쪽 끌기. 손가락 끌기는 그대로 화면 이동.
+- **v17 오토캐드식 화면(컴퓨터):** 위쪽 리본(홈·주석·삽입·보기 탭, 그리기·수정·주석·도면층·유틸리티 묶음), 마우스를 올리면 이름·단축키, 리본에서 현재 층 고르기, 명령줄 위 지난 기록 3줄, 아래 상태 막대(좌표·격자·스냅·직교·극좌표·점 잡기·선 굵기). 휴대폰 화면은 그대로.
 - 파일: `cad/core.js`(데이터·도형 계산) `view2d.js`(화면·도구·명령줄) `export.js`(PDF·DXF·SVG) `dwg.js`(DWG 열기) `view3d.js`(three.js·STL·OBJ) `edit.js`(편집 명령) `shapes.js`(새 도형) `blocks.js`(블록·도곽) `model3d.js`(회전체·불리언) `step.js`(STEP) `sim.js`(해석) `cfd3d.js`(3D 유체) `ai.js`(Claude) `app.js`(화면 연결)
 - 고치면 `cad/index.html`의 `?v=N`과 `data-version`을 올림. 테스트는 `tests/run.cjs`의 `testCad`·`testCadV7`.

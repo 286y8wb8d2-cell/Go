@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-version="16">
+<html lang="ko" data-version="17">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -13,53 +13,90 @@
   <meta name="apple-mobile-web-app-title" content="웹 CAD">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <!-- ?v=숫자: 파일을 고칠 때마다 올림 (휴대폰 캐시 때문) -->
-  <link rel="stylesheet" href="cad.css?v=16">
+  <link rel="stylesheet" href="cad.css?v=17">
 </head>
 <body>
 
   <main>
     <!-- 2D 도면 -->
     <section id="view-2d" class="view">
-      <div class="toolbar tools">
-        <span class="grp">그리기</span>
-        <button type="button" data-tool="select"><span class="ic">↖</span>선택</button>
-        <button type="button" data-tool="line"><span class="ic">╱</span>선</button>
-        <button type="button" data-tool="pline"><span class="ic">⌇</span>폴리선</button>
-        <button type="button" data-tool="rect"><span class="ic">▭</span>사각형</button>
-        <button type="button" data-tool="circle"><span class="ic">◯</span>원</button>
-        <button type="button" data-tool="arc"><span class="ic">◠</span>호</button>
-        <button type="button" data-tool="ellipse"><span class="ic">⬭</span>타원</button>
-        <button type="button" data-tool="polygon"><span class="ic">⬡</span>다각형</button>
-        <button type="button" data-tool="spline"><span class="ic">∿</span>스플라인</button>
-        <button type="button" data-tool="hatch"><span class="ic">▨</span>해치</button>
-        <button type="button" data-tool="text"><span class="ic">T</span>글자</button>
-        <button type="button" data-tool="dim"><span class="ic">↔</span>치수</button>
-        <button type="button" data-tool="dimr"><span class="ic">⌀</span>Ø·R치수</button>
-        <button type="button" data-tool="dimang"><span class="ic">∡</span>각도치수</button>
-        <button type="button" data-tool="leader"><span class="ic">↖</span>지시선</button>
-        <button type="button" data-tool="fcf"><span class="ic">⌖</span>기하공차</button>
-        <button type="button" data-tool="rough"><span class="ic">√</span>거칠기</button>
-        <button type="button" data-tool="block"><span class="ic">▣</span>블록</button>
-        <button type="button" data-tool="insert"><span class="ic">⎘</span>블록넣기</button>
-        <button type="button" data-tool="frame"><span class="ic">▤</span>도곽</button>
-        <span class="sep"></span><span class="grp">수정</span>
-        <button type="button" data-tool="move"><span class="ic">✥</span>이동</button>
-        <button type="button" data-tool="copy"><span class="ic">⧉</span>복사</button>
-        <button type="button" data-tool="rotate"><span class="ic">⟲</span>회전</button>
-        <button type="button" data-tool="scale"><span class="ic">⤢</span>크기</button>
-        <button type="button" data-tool="mirror"><span class="ic">⇋</span>대칭</button>
-        <button type="button" data-tool="offset"><span class="ic">⫴</span>간격</button>
-        <button type="button" data-tool="fillet"><span class="ic">◜</span>모깎기</button>
-        <button type="button" data-tool="join"><span class="ic">⛓</span>합치기</button>
-        <button type="button" data-tool="trim"><span class="ic">✂</span>자르기</button>
-        <button type="button" data-tool="extend"><span class="ic">⇥</span>연장</button>
-        <button type="button" data-tool="chamfer"><span class="ic">◸</span>모따기</button>
-        <button type="button" data-tool="array"><span class="ic">⁘</span>배열</button>
-        <button type="button" data-tool="stretch"><span class="ic">⇲</span>신축</button>
-        <button type="button" data-tool="brk"><span class="ic">⌿</span>끊기</button>
-        <button type="button" data-tool="explode"><span class="ic">✳</span>분해</button>
-        <button type="button" data-tool="dist"><span class="ic">📏</span>거리</button>
-        <button type="button" data-act="erase"><span class="ic">✕</span>지우기</button>
+      <div class="toolbar tools ribbon">
+        <div class="rb-tabs">
+          <button type="button" data-rtab-btn="home" class="on">홈</button>
+          <button type="button" data-rtab-btn="annot">주석</button>
+          <button type="button" data-rtab-btn="insert">삽입</button>
+          <button type="button" data-rtab-btn="view">보기</button>
+        </div>
+        <div class="rb-panel" data-rtab="home"><div class="rb-btns">
+          <button type="button" data-tool="select"><span class="ic">↖</span>선택</button>
+          <button type="button" data-tool="line"><span class="ic">╱</span>선</button>
+          <button type="button" data-tool="pline"><span class="ic">⌇</span>폴리선</button>
+          <button type="button" data-tool="circle"><span class="ic">○</span>원</button>
+          <button type="button" data-tool="arc"><span class="ic">◠</span>호</button>
+          <button type="button" data-tool="rect"><span class="ic">▭</span>사각형</button>
+          <button type="button" data-tool="polygon"><span class="ic">⬡</span>다각형</button>
+          <button type="button" data-tool="ellipse"><span class="ic">⬭</span>타원</button>
+          <button type="button" data-tool="spline"><span class="ic">∿</span>스플라인</button>
+          <button type="button" data-tool="hatch"><span class="ic">▨</span>해치</button>
+        </div><div class="rb-title">그리기</div></div>
+        <div class="rb-panel" data-rtab="home"><div class="rb-btns">
+          <button type="button" data-tool="move"><span class="ic">✥</span>이동</button>
+          <button type="button" data-tool="copy"><span class="ic">⧉</span>복사</button>
+          <button type="button" data-tool="rotate"><span class="ic">⟲</span>회전</button>
+          <button type="button" data-tool="mirror"><span class="ic">⇋</span>대칭</button>
+          <button type="button" data-tool="scale"><span class="ic">⤢</span>크기</button>
+          <button type="button" data-tool="stretch"><span class="ic">⇲</span>신축</button>
+          <button type="button" data-tool="trim"><span class="ic">✂</span>자르기</button>
+          <button type="button" data-tool="extend"><span class="ic">⇥</span>연장</button>
+          <button type="button" data-tool="offset"><span class="ic">⫴</span>간격</button>
+          <button type="button" data-tool="fillet"><span class="ic">◜</span>모깎기</button>
+          <button type="button" data-tool="chamfer"><span class="ic">◸</span>모따기</button>
+          <button type="button" data-tool="array"><span class="ic">⁘</span>배열</button>
+          <button type="button" data-tool="join"><span class="ic">⛓</span>합치기</button>
+          <button type="button" data-tool="brk"><span class="ic">⌿</span>끊기</button>
+          <button type="button" data-tool="explode"><span class="ic">✳</span>분해</button>
+          <button type="button" data-act="erase"><span class="ic">✕</span>지우기</button>
+        </div><div class="rb-title">수정</div></div>
+        <div class="rb-panel rb-only" data-rtab="home"><div class="rb-btns">
+          <button type="button" class="rb-desk" data-tooldup="text"><span class="ic">T</span>글자</button>
+          <button type="button" class="rb-desk" data-tooldup="dim"><span class="ic">↔</span>치수</button>
+          <button type="button" class="rb-desk" data-tooldup="leader"><span class="ic">↖</span>지시선</button>
+        </div><div class="rb-title">주석</div></div>
+        <div class="rb-panel rb-only" data-rtab="home"><div class="rb-btns">
+          <label class="rb-layer">현재 층 <select id="rb-layer"></select></label>
+          <button type="button" id="rb-layers">▤ 층 관리</button>
+          <button type="button" class="rb-desk" data-act="selall"><span class="ic">⬚</span>모두 선택</button>
+        </div><div class="rb-title">도면층</div></div>
+        <div class="rb-panel" data-rtab="home"><div class="rb-btns">
+          <button type="button" data-tool="dist"><span class="ic">📏</span>거리</button>
+          <button type="button" class="rb-desk" data-act="fit"><span class="ic">⛶</span>전체 보기</button>
+        </div><div class="rb-title">유틸리티</div></div>
+        <div class="rb-panel" data-rtab="annot"><div class="rb-btns">
+          <button type="button" data-tool="text"><span class="ic">T</span>글자</button>
+          <button type="button" data-tool="dim"><span class="ic">↔</span>치수</button>
+          <button type="button" data-tool="dimr"><span class="ic">⌀</span>Ø·R치수</button>
+          <button type="button" data-tool="dimang"><span class="ic">∡</span>각도치수</button>
+        </div><div class="rb-title">치수</div></div>
+        <div class="rb-panel" data-rtab="annot"><div class="rb-btns">
+          <button type="button" data-tool="leader"><span class="ic">↖</span>지시선</button>
+          <button type="button" data-tool="fcf"><span class="ic">⌖</span>기하공차</button>
+          <button type="button" data-tool="rough"><span class="ic">√</span>거칠기</button>
+        </div><div class="rb-title">지시선·기호</div></div>
+        <div class="rb-panel" data-rtab="insert"><div class="rb-btns">
+          <button type="button" data-tool="insert"><span class="ic">⎘</span>블록넣기</button>
+          <button type="button" data-tool="block"><span class="ic">▣</span>블록</button>
+        </div><div class="rb-title">블록</div></div>
+        <div class="rb-panel" data-rtab="insert"><div class="rb-btns">
+          <button type="button" data-tool="frame"><span class="ic">▤</span>도곽</button>
+        </div><div class="rb-title">도곽</div></div>
+        <div class="rb-panel rb-only" data-rtab="view"><div class="rb-btns">
+          <button type="button" class="rb-desk" data-act="fit"><span class="ic">⛶</span>전체 보기</button>
+          <button type="button" class="rb-desk" data-cmd="Z P"><span class="ic">↩</span>이전 화면</button>
+          <button type="button" class="rb-desk" data-cmd="RE"><span class="ic">⟳</span>다시 그리기</button>
+        </div><div class="rb-title">화면</div></div>
+        <div class="rb-panel rb-only" data-rtab="view"><div class="rb-btns">
+          <button type="button" class="rb-desk" data-cmd="?"><span class="ic">⌨</span>단축키</button>
+        </div><div class="rb-title">도움말</div></div>
       </div>
       <div class="canvas-wrap"><canvas id="cad-canvas"></canvas>
         <div id="cad-coords" class="coords"></div>
@@ -74,6 +111,7 @@
       </div>
       <div id="props" class="props" hidden></div>
       <div class="cmd">
+        <div id="cmd-history" class="cmd-history"></div>
         <div id="cad-prompt" class="prompt"></div>
         <form id="cmd-form" class="cmd-row">
           <input id="cmd-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="명령·좌표 (L · 100,50 · @80<30 · ? 단축키)">
@@ -81,7 +119,8 @@
           <button type="button" id="btn-esc" class="ghost">취소</button>
         </form>
       </div>
-      <div class="toolbar small">
+      <div class="toolbar small statusbar">
+        <span id="sb-coords" class="sb-coords"></span>
         <button type="button" data-act="undo">↶ 되돌리기</button>
         <button type="button" data-act="redo">↷</button>
         <button type="button" data-act="fit">전체 보기</button>
@@ -337,28 +376,28 @@
       좌표: <b>100,50</b> 절대 · <b>@100,0</b> 상대 · <b>@80&lt;30</b> 거리&lt;각도 · 숫자만 = 커서 방향으로 그 거리<br>
       손가락 둘로 확대·이동, 컴퓨터는 휠·오른쪽 끌기.</p>
       <div id="ad-slot" class="ad-slot" hidden></div>
-      <p class="hint ver">웹 CAD v16 · 데이터는 이 기기에만 저장돼요</p>
+      <p class="hint ver">웹 CAD v17 · 데이터는 이 기기에만 저장돼요</p>
       <input id="file-open" type="file" accept=".json,.dxf,.dwg,application/json" hidden>
     </div>
   </aside>
 
-  <script src="vendor/three.min.js?v=16"></script>
-  <script src="core.js?v=16"></script>
-  <script src="view2d.js?v=16"></script>
-  <script src="edit.js?v=16"></script>
-  <script src="shapes.js?v=16"></script>
-  <script src="blocks.js?v=16"></script>
-  <script src="acad.js?v=16"></script>
-  <script src="files.js?v=16"></script>
-  <script src="export.js?v=16"></script>
-  <script src="dwg.js?v=16"></script>
-  <script src="ads.js?v=16"></script>
-  <script src="view3d.js?v=16"></script>
-  <script src="model3d.js?v=16"></script>
-  <script src="step.js?v=16"></script>
-  <script src="sim.js?v=16"></script>
-  <script src="cfd3d.js?v=16"></script>
-  <script src="ai.js?v=16"></script>
-  <script src="app.js?v=16"></script>
+  <script src="vendor/three.min.js?v=17"></script>
+  <script src="core.js?v=17"></script>
+  <script src="view2d.js?v=17"></script>
+  <script src="edit.js?v=17"></script>
+  <script src="shapes.js?v=17"></script>
+  <script src="blocks.js?v=17"></script>
+  <script src="acad.js?v=17"></script>
+  <script src="files.js?v=17"></script>
+  <script src="export.js?v=17"></script>
+  <script src="dwg.js?v=17"></script>
+  <script src="ads.js?v=17"></script>
+  <script src="view3d.js?v=17"></script>
+  <script src="model3d.js?v=17"></script>
+  <script src="step.js?v=17"></script>
+  <script src="sim.js?v=17"></script>
+  <script src="cfd3d.js?v=17"></script>
+  <script src="ai.js?v=17"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>

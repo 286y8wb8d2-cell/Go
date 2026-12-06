@@ -986,8 +986,8 @@
     else if (!def.noRepeat) lastCmd = tool.name;
     if (tool.pending) { tool.pending = false; tool.picking = true; if (def.afterPick(tool)) return; }
     setPrompt(tool.prompt);
-    document.querySelectorAll("[data-tool]").forEach(function (b) {
-      b.classList.toggle("active", b.dataset.tool === tool.name);
+    document.querySelectorAll("[data-tool],[data-tooldup]").forEach(function (b) {
+      b.classList.toggle("active", (b.dataset.tool || b.dataset.tooldup) === tool.name);
     });
     draw();
   }

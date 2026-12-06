@@ -770,6 +770,23 @@ async function testCadDesktop(browser) {
   check("CAD v12: 휠 버튼 두 번 = 전체 보기", s1 < s0, s0 + " → " + s1);
   const tb = await page.evaluate(() => { const t = document.querySelector("#view-2d .toolbar.tools"); const r = t.getBoundingClientRect(); return { cut: [...t.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().right > r.right + 1).length }; });
   check("CAD v15: 넓은 화면에서 도구가 잘리지 않음", tb.cut === 0, JSON.stringify(tb));
+  // 리본: 탭을 바꾸면 그 묶음만, 마우스 올리면 이름·단축키, 명령 기록
+  const rib = await page.evaluate(() => {
+    const vis = (sel) => [...document.querySelectorAll(sel)].filter((b) => b.offsetParent !== null).length;
+    const home = vis('.ribbon [data-tool="line"]');
+    document.querySelector('[data-rtab-btn="annot"]').click();
+    const annot = [vis('.ribbon [data-tool="line"]'), vis('.ribbon [data-tool="dimang"]')];
+    document.querySelector('[data-rtab-btn="home"]').click();
+    return { home, annot, tip: document.querySelector('[data-tool="line"]').title, layer: document.getElementById("rb-layer").options.length };
+  });
+  check("CAD v17: 리본 탭 (홈·주석)", rib.home === 1 && rib.annot[0] === 0 && rib.annot[1] === 1, JSON.stringify(rib));
+  check("CAD v17: 툴팁에 단축키 · 현재 층 고르기", /\(L/.test(rib.tip) && rib.layer >= 1, JSON.stringify(rib));
+  await page.fill("#cmd-input", "c");
+  await page.press("#cmd-input", "Enter");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+  check("CAD v17: 명령 기록 줄", /명령: C/.test(await page.textContent("#cmd-history")), await page.textContent("#cmd-history"));
+  await page.evaluate(() => CAD.cancel());
   // 마우스로 끌어 상자 고르기: 왼→오른 = 다 든 것만, 오른→왼 = 걸친 것까지
   await page.evaluate(() => { CAD.replaceDoc(CAD.newDoc()); CAD.add({ type: "line", x1: 0, y1: 0, x2: 10, y2: 0 }); CAD.add({ type: "line", x1: 0, y1: 5, x2: 100, y2: 5 }); CAD.view.cx = 0; CAD.view.cy = 0; CAD.view.scale = 4; CAD.state.selection.clear(); CAD.changed(); });
   const cb = await page.locator("#cad-canvas").boundingBox();

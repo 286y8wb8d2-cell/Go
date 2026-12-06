@@ -433,6 +433,64 @@
     }
   }
 
+  // ---------- 리본 (컴퓨터 화면: 오토캐드처럼 탭·묶음) ----------
+  function bindRibbon() {
+    const rb = document.querySelector(".ribbon");
+    if (!rb) return;
+    document.querySelectorAll("[data-tooldup]").forEach(function (b) { b.addEventListener("click", function () { CAD.setTool(b.dataset.tooldup); }); });
+    document.querySelectorAll("[data-cmd]").forEach(function (b) {
+      b.addEventListener("click", function () { b.dataset.cmd.split(" ").forEach(function (c) { CAD.runInput(c); }); });
+    });
+    function showTab(t) {
+      rb.dataset.tab = t;
+      rb.querySelectorAll("[data-rtab-btn]").forEach(function (b) { b.classList.toggle("on", b.dataset.rtabBtn === t); });
+      try { localStorage.setItem("cad.ribbonTab", t); } catch (e) { /* */ }
+    }
+    rb.querySelectorAll("[data-rtab-btn]").forEach(function (b) { b.addEventListener("click", function () { showTab(b.dataset.rtabBtn); }); });
+    let saved = "home";
+    try { saved = localStorage.getItem("cad.ribbonTab") || "home"; } catch (e) { /* */ }
+    showTab(saved);
+    // 마우스를 올리면 이름과 단축키 (오토캐드 툴팁처럼)
+    document.querySelectorAll("[data-tool],[data-tooldup]").forEach(function (b) {
+      const d = CAD.TOOLS[b.dataset.tool || b.dataset.tooldup];
+      if (d) b.title = (d.label || b.textContent.trim()) + (d.alias && d.alias.length ? "  (" + d.alias.slice(0, 3).join(", ") + ")" : "");
+    });
+    // 현재 층 고르기
+    const sel = $("rb-layer");
+    function fillLayers() {
+      if (!sel) return;
+      sel.innerHTML = S.doc.layers.map(function (l) { return "<option" + (l.name === S.doc.current ? " selected" : "") + ">" + esc(l.name) + "</option>"; }).join("");
+    }
+    if (sel) sel.addEventListener("change", function () { S.doc.current = sel.value; CAD.changed(); CAD.message("현재 층: " + sel.value); });
+    document.addEventListener("cad-changed", fillLayers);
+    fillLayers();
+    $("rb-layers").addEventListener("click", function () { openMenu(); });
+    // 명령 기록 (명령줄 위 3줄, 오토캐드처럼)
+    const hist = $("cmd-history"), lines = [];
+    function push(t) {
+      t = String(t || "").trim();
+      if (!t || lines[lines.length - 1] === t) return;
+      lines.push(t);
+      while (lines.length > 30) lines.shift();
+      render();
+    }
+    function render() {
+      // 지금 안내 줄과 같은 마지막 줄은 빼고 3줄
+      const cur = $("cad-prompt").textContent.trim(), L = lines.slice();
+      if (L[L.length - 1] === cur) L.pop();
+      hist.textContent = L.slice(-3).join("\n");
+    }
+    CAD.cmdHistory = function () { return lines.slice(); };
+    ["cad-prompt", "cad-message"].forEach(function (id) {
+      const el = $(id);
+      new MutationObserver(function () { if (!el.hidden) push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    });
+    $("cmd-form").addEventListener("submit", function () { const v = $("cmd-input").value.trim(); if (v) push((/^[a-z?]/i.test(v) ? "명령: " : "› ") + v.toUpperCase()); }, true);
+    // 상태 막대 좌표
+    const co = $("cad-coords"), sb = $("sb-coords");
+    if (co && sb) new MutationObserver(function () { sb.textContent = co.textContent.replace(/^x (\S+)\s+y (\S+)/, "$1, $2"); }).observe(co, { childList: true, characterData: true, subtree: true });
+  }
+
   // ---------- 연결 ----------
   function bind() {
     document.querySelectorAll("[data-view]").forEach(function (b) { b.addEventListener("click", function () { showView(b.dataset.view); }); });
@@ -453,6 +511,7 @@
       b.addEventListener("click", function () { toggleOpt(b.dataset.opt); });
     });
     $("btn-keys").addEventListener("click", function () { CAD.showKeys(); });
+    bindRibbon();
     // 명령 칸에서 Space = Enter (오토캐드처럼)
     $("cmd-input").addEventListener("keydown", function (ev) {
       if (ev.key === " " && !ev.isComposing) { ev.preventDefault(); const v = $("cmd-input").value; $("cmd-input").value = ""; CAD.runInput(v); }

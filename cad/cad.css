@@ -200,3 +200,35 @@ body.ai-open main { margin-bottom: 58dvh; }
 .ad-slot { margin: 12px 0 4px; text-align: center; border-top: 1px solid var(--line); padding-top: 8px; }
 .ad-slot .ad-label, .ad-slot .ad-note { font-size: 10px; color: var(--sub); margin: 0 0 4px; }
 .ad-slot .ad-note { margin-top: 4px; }
+
+/* v17: 리본 — 휴대폰은 예전처럼 한 줄(묶음을 풀어서), 컴퓨터는 오토캐드처럼 탭 + 묶음 */
+.rb-tabs, .rb-title, .rb-only, .rb-desk, .sb-coords, .cmd-history { display: none; }
+.rb-panel, .rb-btns { display: contents; }
+@media (min-width: 900px) and (pointer: fine) {
+  .toolbar.ribbon { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0; padding: 0 4px 3px; overflow: visible; }
+  .ribbon .rb-tabs { display: flex; width: 100%; gap: 2px; padding: 4px 4px 0; border-bottom: 1px solid var(--line); margin-bottom: 3px; }
+  .ribbon .rb-tabs button { flex: none; background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 4px 14px; font-size: 13px; color: var(--sub); min-width: 0; flex-direction: row; }
+  .ribbon .rb-tabs button.on { color: #fff; border-bottom-color: #2a78d6; }
+  .ribbon .rb-panel { display: none; flex-direction: column; border-right: 1px solid var(--line); padding: 0 6px; }
+  .ribbon[data-tab="home"] .rb-panel[data-rtab="home"], .ribbon[data-tab="annot"] .rb-panel[data-rtab="annot"],
+  .ribbon[data-tab="insert"] .rb-panel[data-rtab="insert"], .ribbon[data-tab="view"] .rb-panel[data-rtab="view"] { display: flex; }
+  .ribbon .rb-btns { display: grid; grid-template-rows: repeat(3, auto); grid-auto-flow: column; gap: 2px 3px; align-content: start; flex: 1; }
+  .ribbon .rb-btns button { flex-direction: row; gap: 5px; min-width: 0; padding: 2px 8px 2px 4px; font-size: 12px; height: 26px; justify-content: flex-start; background: transparent; border-color: transparent; }
+  .ribbon .rb-btns button:hover { background: #ffffff10; border-color: var(--line); }
+  .ribbon .rb-btns button.active { background: #2a78d633; border-color: #2a78d6; color: #fff; }
+  .ribbon .rb-btns .ic { font-size: 15px; width: 18px; height: 18px; line-height: 18px; text-align: center; }
+  .ribbon button.rb-desk { display: flex; }
+  .ribbon .rb-title { display: block; text-align: center; font-size: 11px; color: var(--sub); padding-top: 2px; border-top: 1px solid #ffffff0a; margin-top: 2px; }
+  .ribbon .rb-layer { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--sub); grid-column: span 1; }
+  .ribbon .rb-layer select { min-width: 120px; padding: 2px 6px; height: 26px; }
+  .ribbon .grp, .ribbon .sep { display: none; }
+  /* 명령줄: 위에 지난 기록 3줄 */
+  .cmd-history { display: block; white-space: pre-line; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--sub); padding: 3px 10px 0; max-height: 4.5em; overflow: hidden; }
+  /* 상태 막대: 오토캐드처럼 작게, 켜진 것은 파랗게 */
+  .toolbar.statusbar { padding: 2px 8px; gap: 2px; font-size: 12px; align-items: center; background: #1b1d22; }
+  .toolbar.statusbar button { padding: 3px 8px; font-size: 12px; border-color: transparent; background: transparent; }
+  .toolbar.statusbar button:hover { background: #ffffff10; }
+  .toolbar.statusbar button.on { color: #6fb1ff; background: #2a78d622; border-color: transparent; }
+  .sb-coords { display: inline-block; min-width: 150px; font: 12px ui-monospace, Menlo, Consolas, monospace; color: var(--sub); padding-right: 8px; border-right: 1px solid var(--line); margin-right: 4px; }
+  #view-2d .coords { display: none; }
+}
