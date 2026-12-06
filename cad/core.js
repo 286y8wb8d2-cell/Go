@@ -97,6 +97,18 @@ window.CAD = window.CAD || {};
     polyline: [],
   };
 
+  // 다른 파일(shapes.js)이 도형 종류를 더함: { fields, normalize, outline, closed, bbox, distance, snap, transform, measure, prims }
+  const EXT = {};
+  function registerShape(type, def) { EXT[type] = def; NUM_FIELDS[type] = def.fields || []; }
+  function pts2(arr, what) {
+    if (!Array.isArray(arr) || arr.length < 2) throw new Error(what + "은 점이 2개 이상 필요");
+    return arr.map(function (p) {
+      const x = Number(Array.isArray(p) ? p[0] : p.x), y = Number(Array.isArray(p) ? p[1] : p.y);
+      if (!isFinite(x) || !isFinite(y)) throw new Error(what + " 점 값이 숫자가 아님");
+      return [x, y];
+    });
+  }
+
   // 입력이 올바른지 보고 다듬음 (AI가 만든 값도 여기를 지남). 잘못되면 오류 문구를 던짐
   function normalize(src) {
     if (!src || !NUM_FIELDS[src.type]) throw new Error("모르는 도형 종류: " + (src && src.type));
@@ -106,6 +118,7 @@ window.CAD = window.CAD || {};
       if (v === undefined && k === "size") v = 5;
       if (v === undefined && k === "off") v = 10;
       if (v === undefined && k === "ang") v = 45;
+      if (v === undefined && EXT[src.type] && EXT[src.type].defaults && k in EXT[src.type].defaults) v = EXT[src.type].defaults[k];
       v = Number(v);
       if (!isFinite(v)) throw new Error(src.type + "의 " + k + " 값이 숫자가 아님");
       e[k] = v;
@@ -132,6 +145,7 @@ window.CAD = window.CAD || {};
       if (bl.some(function (v) { return Math.abs(v) > 1e-9; })) e.bulges = bl;
     }
     if (src.type === "text") e.text = String(src.text == null ? "" : src.text);
+    if (EXT[src.type] && EXT[src.type].normalize) EXT[src.type].normalize(src, e);
     if (src.mat && MATERIALS[src.mat]) e.mat = src.mat;
     PHYS.forEach(function (k) {
       if (src[k] !== undefined && src[k] !== null && src[k] !== "") {
@@ -140,6 +154,11 @@ window.CAD = window.CAD || {};
       }
     });
     if (src.wall === false) e.wall = false;
+    // 3D 모델링: 회전체(rev 각도, axis 축 두 점) · 불리언(bop 연산, bto 대상 도형 id)
+    if (Number(src.rev) > 0 && Array.isArray(src.axis) && src.axis.length === 4 && src.axis.every(function (v) { return isFinite(Number(v)); })) {
+      e.rev = Math.min(360, Number(src.rev)); e.axis = src.axis.map(Number);
+    }
+    if (["union", "subtract", "intersect"].indexOf(src.bop) >= 0 && Number(src.bto) > 0) { e.bop = src.bop; e.bto = Number(src.bto); }
     e.layer = src.layer && layerByName(src.layer) ? src.layer : state.doc.current;
     return e;
   }
@@ -176,6 +195,10 @@ window.CAD = window.CAD || {};
   function isDim(e) {
     return e.type === "dim" || e.type === "dimdia" || e.type === "dimrad";
   }
+  // 주석(글자·치수·해치·지시선·기호): 3D와 해석에서는 빼고 도면에만
+  function isAnno(e) {
+    return e.type === "text" || isDim(e) || Boolean(EXT[e.type] && EXT[e.type].anno);
+  }
 
   const LINETYPES = { continuous: "실선", center: "중심선", hidden: "숨은선", phantom: "가상선" };
   function layerLinetype(e) {
@@ -204,11 +227,13 @@ window.CAD = window.CAD || {};
 
   // ---------- 도형 계산 ----------
   function isClosed(e) {
+    if (EXT[e.type]) return Boolean(EXT[e.type].closed && EXT[e.type].closed(e));
     return e.type === "rect" || e.type === "circle" || (e.type === "polyline" && e.closed);
   }
 
   // 닫힌 도형의 외곽선 점들 (원은 잘게 나눠서)
   function outline(e, seg) {
+    if (EXT[e.type]) return EXT[e.type].outline ? EXT[e.type].outline(e, seg) : [];
     if (e.type === "rect") return [[e.x, e.y], [e.x + e.w, e.y], [e.x + e.w, e.y + e.h], [e.x, e.y + e.h]];
     if (e.type === "circle") {
       const n = seg || 48, out = [];
@@ -308,6 +333,7 @@ window.CAD = window.CAD || {};
     if (e.type === "rect") return x >= e.x && x <= e.x + e.w && y >= e.y && y <= e.y + e.h;
     if (e.type === "circle") return (x - e.cx) * (x - e.cx) + (y - e.cy) * (y - e.cy) <= e.r * e.r;
     if (e.type === "polyline" && e.closed) return pointInPoly(x, y, outline(e));
+    if (EXT[e.type] && isClosed(e)) return pointInPoly(x, y, outline(e));
     return false;
   }
 
@@ -331,6 +357,11 @@ window.CAD = window.CAD || {};
 
   // 점에서 도형 선까지 거리 (선택할 때)
   function distance(e, x, y) {
+    if (EXT[e.type]) {
+      if (EXT[e.type].distance) return EXT[e.type].distance(e, x, y);
+      const o = outline(e, 96);
+      return o.length > 1 ? polyDist(x, y, o, isClosed(e)) : Infinity;
+    }
     switch (e.type) {
       case "line":
         return segDist(x, y, e.x1, e.y1, e.x2, e.y2);
@@ -401,6 +432,7 @@ window.CAD = window.CAD || {};
 
   function bbox(e) {
     let pts;
+    if (EXT[e.type] && EXT[e.type].bbox) return EXT[e.type].bbox(e);
     if (e.type === "circle") return [e.cx - e.r, e.cy - e.r, e.cx + e.r, e.cy + e.r];
     if (e.type === "text") return [e.x, e.y, e.x + e.text.length * e.size * 0.75, e.y + e.size];
     if (e.type === "dim") {
@@ -431,6 +463,7 @@ window.CAD = window.CAD || {};
   function snapPoints(e) {
     const out = [];
     function p(x, y, kind) { out.push({ x: x, y: y, kind: kind }); }
+    if (EXT[e.type]) return EXT[e.type].snap ? EXT[e.type].snap(e, p) || out : out;
     switch (e.type) {
       case "line":
         p(e.x1, e.y1, "end"); p(e.x2, e.y2, "end"); p((e.x1 + e.x2) / 2, (e.y1 + e.y2) / 2, "mid");
@@ -478,6 +511,15 @@ window.CAD = window.CAD || {};
   // 점 하나를 바꾸는 함수로 도형 전체를 변형 (이동·회전·크기·대칭에 같이 씀)
   function transform(e, fn, scale) {
     function tp(x, y) { return fn(x, y); }
+    if (e.axis) { const a = fn(e.axis[0], e.axis[1]), b = fn(e.axis[2], e.axis[3]); e.axis = [a[0], a[1], b[0], b[1]]; }
+    if (EXT[e.type]) {
+      // 점 목록(pts)·고리(loops)·기준점(x,y / cx,cy)은 공통으로, 나머지는 각 도형이
+      if (e.pts) e.pts = e.pts.map(function (q) { return tp(q[0], q[1]); });
+      if (e.loops) e.loops = e.loops.map(function (l) { return l.map(function (q) { return tp(q[0], q[1]); }); });
+      if (EXT[e.type].transform) EXT[e.type].transform(e, tp, scale);
+      else if (e.x !== undefined) { const a = tp(e.x, e.y); e.x = a[0]; e.y = a[1]; if (scale && e.size) e.size *= scale.s; }
+      return;
+    }
     switch (e.type) {
       case "line":
       case "dim": {
@@ -579,6 +621,7 @@ window.CAD = window.CAD || {};
   // 면적·길이 (정보 표시용)
   function measure(e) {
     const out = {};
+    if (EXT[e.type]) return EXT[e.type].measure ? EXT[e.type].measure(e) : out;
     if (e.type === "line") out.length = Math.hypot(e.x2 - e.x1, e.y2 - e.y1);
     if (e.type === "rect") { out.area = e.w * e.h; out.perimeter = 2 * (e.w + e.h); }
     if (e.type === "circle") { out.area = Math.PI * e.r * e.r; out.perimeter = 2 * Math.PI * e.r; }
@@ -840,6 +883,13 @@ window.CAD = window.CAD || {};
     pointInside: pointInside,
     distance: distance,
     dimGeometry: dimGeometry,
+    registerShape: registerShape,
+    shapeDef: function (t) { return EXT[t]; },
+    pts2: pts2,
+    isAnno: isAnno,
+    lineHit: lineHit,
+    polyDist: polyDist,
+    pointInPoly: pointInPoly,
     radGeometry: radGeometry,
     isDim: isDim,
     LINETYPES: LINETYPES,

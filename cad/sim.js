@@ -166,7 +166,7 @@
 
   // flat=true: 2D (한 겹, 위아래 이웃 없음) — 같은 격자·재질 처리로 2D도 경계에 맞춘 격자를 씀
   function setupField3d(kind, res, ambient, opts, flat) {
-    const usable = function (e) { return CAD.layerVisible(e) && e.type !== "text" && !CAD.isDim(e); };
+    const usable = function (e) { return CAD.layerVisible(e) && !CAD.isAnno(e); };
     const key = kind === "electro" ? "v" : kind === "magnet" ? "i" : "t";
     const src = S.doc.entities.filter(function (e) { return usable(e) && e[key] !== undefined; });
     const heaters = kind === "heat" ? S.doc.entities.filter(function (e) { return usable(e) && e.p; }) : [];
@@ -860,7 +860,7 @@
 
   function setupCfd(res, Re, show) {
     const obs = S.doc.entities.filter(function (e) {
-      return CAD.layerVisible(e) && e.wall !== false && e.type !== "text" && !CAD.isDim(e);
+      return CAD.layerVisible(e) && e.wall !== false && !CAD.isAnno(e);
     });
     if (!obs.length) throw new Error("장애물이 될 도형(원·사각형·선 등)을 먼저 그려 주세요");
     const g = makeGrid(domain(obs, "cfd"), res);

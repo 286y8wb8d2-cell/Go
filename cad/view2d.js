@@ -9,13 +9,17 @@
 (function () {
   const S = CAD.state;
   const view = { cx: 0, cy: 0, scale: 2 }; // scale = 화면 픽셀 / mm
-  const opts = { grid: true, gridSnap: false, osnap: true, ortho: false, textSize: 10 };
+  const opts = { grid: true, gridSnap: false, osnap: true, ortho: false, polar: false, polarStep: 15, textSize: 10,
+    // 점 잡기 종류: 끝점·중간점·중심·사분점·교차점·수직·접점·근처
+    snaps: { end: true, mid: true, center: true, quad: true, int: true, perp: true, tan: true, near: false } };
+  try { Object.assign(opts.snaps, JSON.parse(localStorage.getItem("cad-snaps") || "{}")); } catch (e) {}
   CAD.view = view;
   CAD.opts = opts;
 
   let canvas, ctx, W = 0, H = 0, dpr = 1;
   let cursor = null; // 화면상의 마지막 커서 (world 좌표 + 스냅 정보)
   let tool = null; // 지금 쓰는 도구 상태
+  let gripDrag = null; // 고른 도형의 점(그립)을 끄는 중: { e, g, preview }
 
   // ---------- 좌표 바꾸기 ----------
   function toScreen(x, y) {
@@ -158,6 +162,8 @@
       case "dimrad":
         drawRadDim(c, e, tS);
         break;
+      default:
+        drawPrims(c, e, tS, scale, selected);
     }
     c.setLineDash([]);
   }
@@ -192,6 +198,41 @@
     c.textBaseline = "bottom";
     c.fillText(CAD.fmt(g.len), 0, -3);
     c.restore();
+  }
+
+  // 새 도형(shapes.js): 선·칠·글자 조각으로 그림
+  function drawPrims(c, e, tS, scale, selected) {
+    const P = CAD.prims && CAD.prims(e);
+    if (!P) return;
+    const lw = c.lineWidth, dash = c.getLineDash();
+    P.lines.forEach(function (l) {
+      c.beginPath();
+      c.lineWidth = l.thin && !selected ? 1 : lw;
+      c.setLineDash(l.geo ? dash : selected ? dash : []);
+      l.pts.forEach(function (q, i) { const a = tS(q[0], q[1]); if (i) c.lineTo(a[0], a[1]); else c.moveTo(a[0], a[1]); });
+      if (l.closed) c.closePath();
+      c.stroke();
+    });
+    c.setLineDash([]);
+    P.fills.forEach(function (f) {
+      c.beginPath();
+      (f.loops || [f.pts]).forEach(function (lp) {
+        lp.forEach(function (q, i) { const a = tS(q[0], q[1]); if (i) c.lineTo(a[0], a[1]); else c.moveTo(a[0], a[1]); });
+        c.closePath();
+      });
+      if (f.loops) { c.save(); c.globalAlpha = selected ? 0.5 : 0.35; c.fill("evenodd"); c.restore(); } else c.fill();
+    });
+    P.texts.forEach(function (t) {
+      const a = tS(t.x, t.y), px = t.size * scale;
+      if (px < 2.5) return; // 너무 작으면 생략 (멀리서 볼 때)
+      c.save();
+      c.translate(a[0], a[1]);
+      if (t.angle) c.rotate((-t.angle * Math.PI) / 180);
+      c.font = px + "px -apple-system, sans-serif";
+      c.textBaseline = "alphabetic"; c.textAlign = "left";
+      c.fillText(t.text, 0, 0);
+      c.restore();
+    });
   }
 
   function arrowHead(c, p, ang, L) {
@@ -234,9 +275,15 @@
     if (!canvas) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     renderTo(ctx, W, H, view, { grid: opts.grid, selection: S.selection });
+    drawGrips();
+    if (gripDrag && gripDrag.preview) {
+      try { drawEntity(ctx, gripDrag.preview, toScreen, view.scale, "#7fc4ff", false, {}); } catch (err) {}
+    }
     // 미리보기 (그리는 중인 도형)
-    if (tool && cursor && tool.preview) {
-      const list = [].concat(tool.preview(cursor) || []);
+    const pdef = tool && TOOLS[tool.name];
+    if (tool && cursor && pdef && pdef.preview) {
+      let list = [];
+      try { list = [].concat(pdef.preview(tool, cursor) || []); } catch (err) {}
       list.forEach(function (e) {
         try {
           const n = e.type === "rubber" ? e : CAD.normalize(Object.assign({ layer: S.doc.current }, e));
@@ -249,7 +296,7 @@
       });
     }
     // 커서·스냅 표시
-    if (cursor && tool && tool.name !== "select") {
+    if (cursor && tool && (tool.name !== "select" || gripDrag)) {
       const s = toScreen(cursor.x, cursor.y);
       ctx.strokeStyle = "rgba(255,255,255,0.35)";
       ctx.lineWidth = 1;
@@ -260,10 +307,36 @@
       if (cursor.snap) {
         ctx.strokeStyle = "#1baf7a"; ctx.lineWidth = 2;
         ctx.beginPath();
-        if (cursor.snap === "center") ctx.arc(s[0], s[1], 7, 0, Math.PI * 2);
-        else if (cursor.snap === "mid") { ctx.moveTo(s[0], s[1] - 8); ctx.lineTo(s[0] + 8, s[1] + 6); ctx.lineTo(s[0] - 8, s[1] + 6); ctx.closePath(); }
+        const k = cursor.snap;
+        if (k === "center") ctx.arc(s[0], s[1], 7, 0, Math.PI * 2);
+        else if (k === "mid") { ctx.moveTo(s[0], s[1] - 8); ctx.lineTo(s[0] + 8, s[1] + 6); ctx.lineTo(s[0] - 8, s[1] + 6); ctx.closePath(); }
+        else if (k === "int") { ctx.moveTo(s[0] - 7, s[1] - 7); ctx.lineTo(s[0] + 7, s[1] + 7); ctx.moveTo(s[0] + 7, s[1] - 7); ctx.lineTo(s[0] - 7, s[1] + 7); }
+        else if (k === "quad") { ctx.moveTo(s[0], s[1] - 8); ctx.lineTo(s[0] + 8, s[1]); ctx.lineTo(s[0], s[1] + 8); ctx.lineTo(s[0] - 8, s[1]); ctx.closePath(); }
+        else if (k === "perp") { ctx.moveTo(s[0] - 7, s[1] + 7); ctx.lineTo(s[0] + 7, s[1] + 7); ctx.moveTo(s[0] - 7, s[1] + 7); ctx.lineTo(s[0] - 7, s[1] - 7); ctx.moveTo(s[0] - 7, s[1]); ctx.lineTo(s[0], s[1]); ctx.lineTo(s[0], s[1] + 7); }
+        else if (k === "tan") { ctx.arc(s[0], s[1] + 2, 6, 0, Math.PI * 2); ctx.moveTo(s[0] - 9, s[1] - 4); ctx.lineTo(s[0] + 9, s[1] - 4); }
+        else if (k === "near") { ctx.moveTo(s[0] - 6, s[1] - 6); ctx.lineTo(s[0] + 6, s[1] - 6); ctx.lineTo(s[0] - 6, s[1] + 6); ctx.lineTo(s[0] + 6, s[1] + 6); ctx.closePath(); }
         else ctx.rect(s[0] - 6, s[1] - 6, 12, 12);
         ctx.stroke();
+        const names = { end: "끝점", mid: "중간점", center: "중심", quad: "사분점", int: "교차점", perp: "수직", tan: "접점", near: "근처" };
+        ctx.fillStyle = "#1baf7a"; ctx.font = "11px sans-serif"; ctx.fillText(names[k] || "", s[0] + 10, s[1] - 10);
+      }
+      // 동적 입력: 커서 옆에 길이·각도
+      const lp = lastPoint();
+      if (lp && !cursor.track) {
+        const L = Math.hypot(cursor.x - lp[0], cursor.y - lp[1]), A = (Math.atan2(cursor.y - lp[1], cursor.x - lp[0]) * 180) / Math.PI;
+        const t = CAD.fmt(L) + " < " + CAD.fmt(A) + "°";
+        ctx.font = "12px sans-serif";
+        const tw = ctx.measureText(t).width;
+        ctx.fillStyle = "rgba(20,22,28,0.85)"; ctx.fillRect(s[0] + 14, s[1] + 8, tw + 10, 18);
+        ctx.fillStyle = "#cfe6ff"; ctx.fillText(t, s[0] + 19, s[1] + 21);
+      }
+      if (cursor.track) {
+        // 극좌표 추적선
+        const a = toScreen(cursor.track.from[0], cursor.track.from[1]), L = Math.max(W, H) * 2;
+        ctx.strokeStyle = "rgba(127,196,255,0.6)"; ctx.setLineDash([2, 4]); ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(a[0] + Math.cos(cursor.track.ang) * L, a[1] - Math.sin(cursor.track.ang) * L); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = "#7fc4ff"; ctx.font = "11px sans-serif";
+        ctx.fillText("극좌표 " + CAD.fmt((cursor.track.ang * 180) / Math.PI) + "°", s[0] + 10, s[1] + 18);
       }
     }
   }
@@ -273,26 +346,20 @@
     let w = toWorld(sx, sy);
     const res = { x: w[0], y: w[1], snap: null };
     if (raw) return res;
+    const last = lastPoint();
     if (opts.osnap) {
-      let best = null, bd = 14; // 화면 14px 안의 점
-      S.doc.entities.forEach(function (e) {
-        if (!CAD.layerVisible(e)) return;
-        CAD.snapPoints(e).forEach(function (p) {
-          const s = toScreen(p.x, p.y);
-          const d = Math.hypot(s[0] - sx, s[1] - sy);
-          if (d < bd) { bd = d; best = p; }
-        });
-      });
-      if (tool && tool.pts) {
-        tool.pts.forEach(function (p) {
-          const s = toScreen(p[0], p[1]);
-          const d = Math.hypot(s[0] - sx, s[1] - sy);
-          if (d < bd) { bd = d; best = { x: p[0], y: p[1], kind: "end" }; }
-        });
-      }
+      const best = findSnap(sx, sy, w, last);
       if (best) return { x: best.x, y: best.y, snap: best.kind };
     }
-    const last = lastPoint();
+    // 극좌표 추적: 마지막 점에서 정해진 각도(15°·30°…) 근처면 그 방향 위로
+    if (opts.polar && last && !opts.ortho) {
+      const ang = Math.atan2(res.y - last[1], res.x - last[0]), d = Math.hypot(res.x - last[0], res.y - last[1]);
+      const st = (opts.polarStep * Math.PI) / 180, a2 = Math.round(ang / st) * st;
+      if (d * view.scale > 10 && Math.abs(ang - a2) * d * view.scale < 10) {
+        const k = d * Math.cos(ang - a2);
+        return { x: last[0] + k * Math.cos(a2), y: last[1] + k * Math.sin(a2), snap: null, track: { from: last, ang: a2 } };
+      }
+    }
     if (opts.ortho && last) {
       if (Math.abs(res.x - last[0]) > Math.abs(res.y - last[1])) res.y = last[1];
       else res.x = last[0];
@@ -305,7 +372,66 @@
     return res;
   }
 
+  // 커서 근처(화면 14px)에서 가장 알맞은 점 잡기
+  function findSnap(sx, sy, w, last) {
+    const K = opts.snaps, tolW = 14 / view.scale;
+    let best = null, bd = 14;
+    function consider(x, y, kind, penalty) {
+      const s = toScreen(x, y), d = Math.hypot(s[0] - sx, s[1] - sy) + (penalty || 0);
+      if (d < bd) { bd = d; best = { x: x, y: y, kind: kind }; }
+    }
+    // 커서 근처의 도형만
+    const near = S.doc.entities.filter(function (e) {
+      if (!CAD.layerVisible(e) || (gripDrag && gripDrag.e === e)) return false;
+      const b = CAD.bbox(e);
+      return b && w[0] >= b[0] - tolW && w[0] <= b[2] + tolW && w[1] >= b[1] - tolW && w[1] <= b[3] + tolW;
+    });
+    near.forEach(function (e) {
+      CAD.snapPoints(e).forEach(function (p) { if (K[p.kind] !== false) consider(p.x, p.y, p.kind); });
+    });
+    if (tool && tool.pts) tool.pts.forEach(function (p) { if (K.end) consider(p[0], p[1], "end"); });
+    if (!CAD.pathOf) return best;
+    const paths = near.slice(0, 40).map(function (e) { return e.type === "text" || CAD.isDim(e) ? null : CAD.pathOf(e); }).filter(Boolean);
+    // 교차점
+    if (K.int) for (let i = 0; i < paths.length; i++) for (let j = i + 1; j < paths.length; j++) {
+      CAD.pathHits(paths[i], paths[j]).forEach(function (h) { consider(h.p[0], h.p[1], "int"); });
+    }
+    paths.forEach(function (P) {
+      P.segs.forEach(function (g) {
+        if (last && K.perp) {
+          // 마지막 점에서 이 선(원)에 수직으로 내린 발
+          if (g.k === "L") {
+            const dx = g.b[0] - g.a[0], dy = g.b[1] - g.a[1], L2 = dx * dx + dy * dy;
+            if (L2 > 0) {
+              const u = ((last[0] - g.a[0]) * dx + (last[1] - g.a[1]) * dy) / L2;
+              if (u > -1e-9 && u < 1 + 1e-9) consider(g.a[0] + dx * u, g.a[1] + dy * u, "perp", 1);
+            }
+          } else {
+            const t = Math.atan2(last[1] - g.cy, last[0] - g.cx);
+            [t, t + Math.PI].forEach(function (a) { consider(g.cx + g.r * Math.cos(a), g.cy + g.r * Math.sin(a), "perp", 1); });
+          }
+        }
+        if (last && K.tan && g.k === "A") {
+          // 마지막 점에서 원에 닿는 접선의 접점
+          const dx = last[0] - g.cx, dy = last[1] - g.cy, d = Math.hypot(dx, dy);
+          if (d > g.r) {
+            const base = Math.atan2(dy, dx), off = Math.acos(g.r / d);
+            [base + off, base - off].forEach(function (a) { consider(g.cx + g.r * Math.cos(a), g.cy + g.r * Math.sin(a), "tan", 1); });
+          }
+        }
+      });
+      if (K.near) { const q = CAD.pathPoint(P, CAD.pathProject(P, w)); if (q) consider(q[0], q[1], "near", 4); }
+    });
+    return best;
+  }
+
   function lastPoint() {
+    if (gripDrag) {
+      const k = gripDrag.g.k, e = gripDrag.e;
+      if (k === "p1" && e.x2 !== undefined) return [e.x2, e.y2];
+      if (k === "p2") return [e.x1, e.y1];
+      return [gripDrag.g.x, gripDrag.g.y];
+    }
     return tool && tool.pts && tool.pts.length ? tool.pts[tool.pts.length - 1] : null;
   }
 
@@ -323,6 +449,71 @@
       if (d < bd) { bd = d; best = e; }
     }
     return best;
+  }
+
+  // ---------- 그립 (고른 도형의 파란 점을 끌어서 고치기) ----------
+  function gripsOf(e) {
+    const out = [];
+    function g(x, y, k) { out.push({ x: x, y: y, k: k }); }
+    switch (e.type) {
+      case "line": g(e.x1, e.y1, "p1"); g(e.x2, e.y2, "p2"); g((e.x1 + e.x2) / 2, (e.y1 + e.y2) / 2, "move"); break;
+      case "rect": CAD.outline(e).forEach(function (q, i) { g(q[0], q[1], "c" + i); }); g(e.x + e.w / 2, e.y + e.h / 2, "move"); break;
+      case "circle": g(e.cx, e.cy, "move"); [0, 90, 180, 270].forEach(function (a) { const t = (a * Math.PI) / 180; g(e.cx + e.r * Math.cos(t), e.cy + e.r * Math.sin(t), "r"); }); break;
+      case "arc": {
+        const q = CAD.outline(e, 2);
+        g(e.cx, e.cy, "move"); g(q[0][0], q[0][1], "a1"); g(q[2][0], q[2][1], "a2"); g(q[1][0], q[1][1], "r");
+        break;
+      }
+      case "polyline": e.pts.forEach(function (q, i) { g(q[0], q[1], "v" + i); }); break;
+      case "dim": {
+        const G = CAD.dimGeometry ? CAD.dimGeometry(e) : null;
+        g(e.x1, e.y1, "p1"); g(e.x2, e.y2, "p2");
+        if (G) g(G.mid[0], G.mid[1], "off");
+        break;
+      }
+      case "text": g(e.x, e.y, "move"); break;
+      default: {
+        const sp = CAD.snapPoints(e)[0] || (e.cx !== undefined ? { x: e.cx, y: e.cy } : e.x !== undefined ? { x: e.x, y: e.y } : null);
+        if (sp) g(sp.x, sp.y, "move");
+      }
+    }
+    return out;
+  }
+  function applyGrip(e, gr, p) {
+    const c = JSON.parse(JSON.stringify(e));
+    const k = gr.k;
+    if (k === "move") CAD.move([c], p[0] - gr.x, p[1] - gr.y);
+    else if (k === "p1") { c.x1 = p[0]; c.y1 = p[1]; }
+    else if (k === "p2") { c.x2 = p[0]; c.y2 = p[1]; }
+    else if (k[0] === "c" && c.type === "rect") {
+      const o = CAD.outline(e)[(Number(k[1]) + 2) % 4];
+      c.x = o[0]; c.y = o[1]; c.w = p[0] - o[0]; c.h = p[1] - o[1];
+    } else if (k === "r") c.r = Math.max(1e-6, Math.hypot(p[0] - c.cx, p[1] - c.cy));
+    else if (k === "a1" || k === "a2") c[k] = (Math.atan2(p[1] - c.cy, p[0] - c.cx) * 180) / Math.PI;
+    else if (k[0] === "v") c.pts[Number(k.slice(1))] = [p[0], p[1]];
+    else if (k === "off") c.off = dimFrom([c.x1, c.y1], [c.x2, c.y2], p).off;
+    return CAD.normalize(Object.assign(c, { layer: e.layer }));
+  }
+  function gripAt(sx, sy) {
+    if (!tool || tool.name !== "select" || !S.selection.size || S.selection.size > 30) return null;
+    let best = null, bd = 12;
+    selected().forEach(function (e) {
+      gripsOf(e).forEach(function (gr) {
+        const s = toScreen(gr.x, gr.y), d = Math.hypot(s[0] - sx, s[1] - sy);
+        if (d < bd) { bd = d; best = { e: e, g: gr }; }
+      });
+    });
+    return best;
+  }
+  function drawGrips() {
+    if (!tool || tool.name !== "select" || !S.selection.size || S.selection.size > 30) return;
+    ctx.fillStyle = "#2a78d6"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1;
+    selected().forEach(function (e) {
+      gripsOf(e).forEach(function (gr) {
+        const s = toScreen(gr.x, gr.y);
+        ctx.fillRect(s[0] - 4, s[1] - 4, 8, 8); ctx.strokeRect(s[0] - 4, s[1] - 4, 8, 8);
+      });
+    });
   }
 
   // ---------- 도구 ----------
@@ -640,6 +831,17 @@
     },
   };
   CAD.TOOLS = TOOLS;
+  // 다른 파일(edit.js 등)이 도구를 만들 때 쓰는 것들
+  CAD._v2d = {
+    pick: function (sx, sy) { return pick(sx, sy); },
+    restart: function (t) { restart(t); },
+    endTool: function () { endTool(); },
+    setPrompt: function (s) { setPrompt(s); },
+    selected: function () { return selected(); },
+    dimLayer: function () { return dimLayer(); },
+    toScreen: function (x, y) { return toScreen(x, y); },
+    scale: function () { return view.scale; },
+  };
 
   // 치수는 "치수" 층이 있으면 거기에
   function dimLayer() {
@@ -802,6 +1004,8 @@
     const s = String(raw).trim();
     if (!s) { confirm(); return; }
     const up = s.toUpperCase();
+    // 도구가 쓰는 글자(C=닫기 등)를 명령어보다 먼저
+    if (tool && tool.name !== "select" && !tool.picking && TOOLS[tool.name].keyword && TOOLS[tool.name].keyword(tool, up)) { setPrompt(tool.prompt); draw(); return; }
     // 명령어
     for (const name in TOOLS) {
       const def = TOOLS[name];
@@ -877,6 +1081,14 @@
     }
     if (pointers.size > 2) return;
     const panButton = ev.button === 1 || ev.button === 2;
+    const gp = !panButton && gripAt(xy[0], xy[1]);
+    if (gp) {
+      gripDrag = { e: gp.e, g: gp.g, preview: null };
+      gesture = { type: "grip", start: xy, last: xy, moved: false };
+      cursor = resolve(xy[0], xy[1]);
+      draw();
+      return;
+    }
     gesture = { type: panButton ? "pan" : "tap", start: xy, last: xy, moved: false, mouse: ev.pointerType === "mouse" };
     if (!panButton) {
       cursor = resolve(xy[0], xy[1]);
@@ -901,6 +1113,14 @@
       view.cy += (m[1] - gesture.m[1]) / view.scale;
       if (gesture.d > 0) zoomAt(m[0], m[1], d / gesture.d);
       gesture.d = d; gesture.m = m;
+      draw();
+      return;
+    }
+    if (gesture.type === "grip") {
+      cursor = resolve(xy[0], xy[1]);
+      if (Math.hypot(xy[0] - gesture.start[0], xy[1] - gesture.start[1]) > 3) gesture.moved = true;
+      try { gripDrag.preview = applyGrip(gripDrag.e, gripDrag.g, [cursor.x, cursor.y]); } catch (err) { gripDrag.preview = null; }
+      updateCoords();
       draw();
       return;
     }
@@ -931,6 +1151,18 @@
         const rest = Array.from(pointers.values())[0];
         gesture = { type: "pan", start: rest, last: rest, moved: true };
       }
+      return;
+    }
+    if (g.type === "grip") {
+      const gd = gripDrag;
+      gripDrag = null;
+      if (g.moved && gd && gd.preview) {
+        CAD.checkpoint();
+        const id = gd.e.id;
+        Object.keys(gd.e).forEach(function (k) { delete gd.e[k]; });
+        Object.assign(gd.e, gd.preview, { id: id });
+        CAD.changed();
+      } else draw();
       return;
     }
     if (g.type !== "tap") return;

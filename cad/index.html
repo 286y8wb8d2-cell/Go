@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-version="6">
+<html lang="ko" data-version="7">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="웹 CAD">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <!-- ?v=숫자: 파일을 고칠 때마다 올림 (휴대폰 캐시 때문) -->
-  <link rel="stylesheet" href="cad.css?v=6">
+  <link rel="stylesheet" href="cad.css?v=7">
 </head>
 <body>
   <header class="top">
@@ -57,9 +57,20 @@
         <button type="button" data-tool="rect"><span class="ic">▭</span>사각형</button>
         <button type="button" data-tool="circle"><span class="ic">◯</span>원</button>
         <button type="button" data-tool="arc"><span class="ic">◠</span>호</button>
+        <button type="button" data-tool="ellipse"><span class="ic">⬭</span>타원</button>
+        <button type="button" data-tool="polygon"><span class="ic">⬡</span>다각형</button>
+        <button type="button" data-tool="spline"><span class="ic">∿</span>스플라인</button>
+        <button type="button" data-tool="hatch"><span class="ic">▨</span>해치</button>
         <button type="button" data-tool="text"><span class="ic">T</span>글자</button>
         <button type="button" data-tool="dim"><span class="ic">↔</span>치수</button>
         <button type="button" data-tool="dimr"><span class="ic">⌀</span>Ø·R치수</button>
+        <button type="button" data-tool="dimang"><span class="ic">∡</span>각도치수</button>
+        <button type="button" data-tool="leader"><span class="ic">↖</span>지시선</button>
+        <button type="button" data-tool="fcf"><span class="ic">⌖</span>기하공차</button>
+        <button type="button" data-tool="rough"><span class="ic">√</span>거칠기</button>
+        <button type="button" data-tool="block"><span class="ic">▣</span>블록</button>
+        <button type="button" data-tool="insert"><span class="ic">⎘</span>블록넣기</button>
+        <button type="button" data-tool="frame"><span class="ic">▤</span>도곽</button>
         <span class="sep"></span><span class="grp">수정</span>
         <button type="button" data-tool="move"><span class="ic">✥</span>이동</button>
         <button type="button" data-tool="copy"><span class="ic">⧉</span>복사</button>
@@ -69,6 +80,13 @@
         <button type="button" data-tool="offset"><span class="ic">⫴</span>간격</button>
         <button type="button" data-tool="fillet"><span class="ic">◜</span>모깎기</button>
         <button type="button" data-tool="join"><span class="ic">⛓</span>합치기</button>
+        <button type="button" data-tool="trim"><span class="ic">✂</span>자르기</button>
+        <button type="button" data-tool="extend"><span class="ic">⇥</span>연장</button>
+        <button type="button" data-tool="chamfer"><span class="ic">◸</span>모따기</button>
+        <button type="button" data-tool="array"><span class="ic">⁘</span>배열</button>
+        <button type="button" data-tool="stretch"><span class="ic">⇲</span>신축</button>
+        <button type="button" data-tool="brk"><span class="ic">⌿</span>끊기</button>
+        <button type="button" data-tool="explode"><span class="ic">✳</span>분해</button>
         <button type="button" data-tool="dist"><span class="ic">📏</span>거리</button>
         <button type="button" data-act="erase"><span class="ic">✕</span>지우기</button>
       </div>
@@ -82,6 +100,21 @@
         <button type="button" data-opt="gridSnap">격자 스냅</button>
         <button type="button" data-opt="osnap">점 잡기</button>
         <button type="button" data-opt="ortho">직교</button>
+        <button type="button" data-opt="polar">극좌표</button>
+        <button type="button" id="btn-snaps">스냅 종류 ▾</button>
+      </div>
+      <div id="snap-pop" class="snap-pop" hidden>
+        <b>점 잡기 종류</b>
+        <label><input type="checkbox" data-snap="end"> 끝점 □</label>
+        <label><input type="checkbox" data-snap="mid"> 중간점 △</label>
+        <label><input type="checkbox" data-snap="center"> 중심 ○</label>
+        <label><input type="checkbox" data-snap="quad"> 사분점 ◇</label>
+        <label><input type="checkbox" data-snap="int"> 교차점 ✕</label>
+        <label><input type="checkbox" data-snap="perp"> 수직 ⊥</label>
+        <label><input type="checkbox" data-snap="tan"> 접점</label>
+        <label><input type="checkbox" data-snap="near"> 근처 ⧖</label>
+        <label class="wide">극좌표 각도 간격
+          <select id="polar-step"><option>5</option><option>10</option><option selected>15</option><option>30</option><option>45</option><option>90</option></select>°</label>
       </div>
     </section>
 
@@ -97,6 +130,16 @@
         <span class="sep"></span>
         <button type="button" data-file="step">STEP 저장</button>
         <button type="button" data-file="stl">STL</button>
+      </div>
+      <div class="toolbar small">
+        <button type="button" data-v3op="revolve">회전체</button>
+        <button type="button" data-v3op="union">합치기</button>
+        <button type="button" data-v3op="subtract">빼기</button>
+        <button type="button" data-v3op="intersect">교집합</button>
+        <button type="button" data-v3op="unbool">풀기</button>
+        <span class="sep"></span>
+        <button type="button" data-v3="section">단면 끔</button>
+        <input type="range" id="sec-pos" min="0" max="100" value="50" hidden aria-label="단면 위치">
       </div>
       <p class="hint">도형을 <b>손가락으로 톡</b>(마우스는 클릭) 눌러 고르면 아래 칸에서 <b>두께</b>를 넣어 입체로 만들고, 전류·전압·재질도 넣을 수 있어요. 드래그는 돌리기. 두께 있는 판 안의 두께 없는 원은 구멍이 됩니다.</p>
     </section>
@@ -279,20 +322,24 @@
       <p class="hint">L 선 · PL 폴리선 · REC 사각형 · C 원 · A 호 · T 글자 · DIM 치수 · DDI Ø치수 · M 이동 · CO 복사 · RO 회전 · SC 크기 · MI 대칭 · O 간격 · F 모깎기(P=모든 꼭짓점) · J 합치기 · DI 거리 · E 지우기 · Z 전체 보기 · U 되돌리기<br>
       좌표: <b>100,50</b> 절대 · <b>@100,0</b> 상대 · <b>@80&lt;30</b> 거리&lt;각도 · 숫자만 = 커서 방향으로 그 거리<br>
       손가락 둘로 확대·이동, 컴퓨터는 휠·오른쪽 끌기.</p>
-      <p class="hint ver">웹 CAD v6 · 데이터는 이 기기에만 저장돼요</p>
+      <p class="hint ver">웹 CAD v7 · 데이터는 이 기기에만 저장돼요</p>
       <input id="file-open" type="file" accept=".json,.dxf,application/json" hidden>
     </div>
   </aside>
 
-  <script src="vendor/three.min.js?v=6"></script>
-  <script src="core.js?v=6"></script>
-  <script src="view2d.js?v=6"></script>
-  <script src="export.js?v=6"></script>
-  <script src="view3d.js?v=6"></script>
-  <script src="step.js?v=6"></script>
-  <script src="sim.js?v=6"></script>
-  <script src="cfd3d.js?v=6"></script>
-  <script src="ai.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="vendor/three.min.js?v=7"></script>
+  <script src="core.js?v=7"></script>
+  <script src="view2d.js?v=7"></script>
+  <script src="edit.js?v=7"></script>
+  <script src="shapes.js?v=7"></script>
+  <script src="blocks.js?v=7"></script>
+  <script src="export.js?v=7"></script>
+  <script src="view3d.js?v=7"></script>
+  <script src="model3d.js?v=7"></script>
+  <script src="step.js?v=7"></script>
+  <script src="sim.js?v=7"></script>
+  <script src="cfd3d.js?v=7"></script>
+  <script src="ai.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

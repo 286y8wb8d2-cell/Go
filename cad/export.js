@@ -80,6 +80,14 @@
         texts.push({ x: g.right ? g.end[0] + size * 0.3 : g.end[0] - size * 0.3 - tw, y: g.end[1] - size * 0.35, size: size, text: g.label, angle: 0, color: color, rad: { anchor: g.end, right: g.right } });
         return;
       }
+      const P = CAD.prims && CAD.prims(e);
+      if (P) {
+        const lt0 = CAD.layerLinetype(e);
+        P.lines.forEach(function (l) { lines.push({ pts: l.pts, closed: l.closed, color: color, thin: l.thin, lt: l.geo ? lt0 : undefined }); });
+        P.fills.forEach(function (f) { fills.push({ pts: f.pts || f.loops[0], loops: f.loops, color: color }); });
+        P.texts.forEach(function (t) { texts.push(Object.assign({}, t, { color: color })); });
+        return;
+      }
       const lt = CAD.layerLinetype(e);
       if (e.type === "circle") { lines.push({ pts: CAD.outline(e, 96), closed: true, color: color, lt: lt }); return; }
       if (e.type === "arc") { lines.push({ pts: CAD.outline(e, Math.max(8, Math.round(CAD.arcSweep(e) / 3))), color: color, lt: lt }); return; }
@@ -98,6 +106,8 @@
 
   function makePdf(options) {
     options = options || {};
+    const frames = options.frames === false || !CAD.frames ? [] : CAD.frames();
+    if (frames.length) return makeSheetPdf(frames, options);
     const paper = PAPERS[options.paper] || PAPERS.A4;
     const portrait = options.orientation === "portrait";
     const pw = portrait ? paper[1] : paper[0], ph = portrait ? paper[0] : paper[1]; // mm
@@ -129,6 +139,51 @@
     });
     // 그림 (도면 클리핑)
     c += "q " + (margin * PT).toFixed(2) + " " + ((margin + titleH) * PT).toFixed(2) + " " + ((pw - 2 * margin) * PT).toFixed(2) + " " + ((ph - 2 * margin - titleH) * PT).toFixed(2) + " re W n\n";
+    c += drawFlat(flat, P, s, PT, images);
+    c += "Q\n";
+    // 표제란 글자
+    const today = new Date();
+    const date = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+    const meta = S.doc.meta || {};
+    const gray = [0.45, 0.45, 0.45], black = [0, 0, 0];
+    const cells = [
+      [col[0], "도면번호 DWG NO.", meta.number || "-"],
+      [col[1], "재질 MATERIAL", meta.material || "-"],
+      [col[2], "작성 DRAWN", meta.author || "-"],
+      [col[3], "축척 SCALE", scaleLabel(s)],
+      [col[4], "날짜 DATE", date],
+    ];
+    cells.forEach(function (cell) {
+      c += pdfText({ text: cell[1], angle: 0, color: gray }, [((cell[0] + 1.5) * PT).toFixed(2), ((margin + titleH - 4) * PT).toFixed(2)], 2 * PT, images);
+      c += pdfText({ text: cell[2], angle: 0, color: black }, [((cell[0] + 1.5) * PT).toFixed(2), ((margin + 3.5) * PT).toFixed(2)], 3.4 * PT, images);
+    });
+    c += pdfText({ text: S.doc.name || "도면", angle: 0, color: black }, [((margin + 3) * PT).toFixed(2), ((margin + 7.5) * PT).toFixed(2)], 5 * PT, images);
+    c += pdfText({ text: (meta.note ? meta.note + "  ·  " : "") + "단위 mm · " + (options.paper || "A4") + " · 3각법", angle: 0, color: gray }, [((margin + 3) * PT).toFixed(2), ((margin + 2.5) * PT).toFixed(2)], 2.4 * PT, images);
+    return { bytes: buildPdf([{ content: c, w: pw * PT, h: ph * PT }], images), scale: s, label: scaleLabel(s), pages: 1 };
+  }
+
+  // 도곽이 있으면 도곽마다 한 장 (도곽 = 용지 크기 그대로, 배율 s = 축척)
+  function makeSheetPdf(frames, options) {
+    const PT = 72 / 25.4, images = [], pages = [];
+    const all = visible();
+    frames.slice().sort(function (p, q) { return p.y !== q.y ? q.y - p.y : p.x - q.x; }).forEach(function (fr) {
+      const sz = CAD.frameSize(fr), k = 1 / fr.s, b = CAD.bbox(fr);
+      const list = all.filter(function (e) {
+        if (e.type === "insert" && e.frame) return e === fr;
+        const q = CAD.bbox(e);
+        return q[2] >= b[0] && q[0] <= b[2] && q[3] >= b[1] && q[1] <= b[3];
+      });
+      const P = function (x, y) { return [(((x - fr.x) * k) * PT).toFixed(2), (((y - fr.y) * k) * PT).toFixed(2)]; };
+      let c = "1 J 1 j\nq 0 0 " + (sz[0] * PT).toFixed(2) + " " + (sz[1] * PT).toFixed(2) + " re W n\n";
+      c += drawFlat(flatten(list, options.mono), P, k, PT, images) + "Q\n";
+      pages.push({ content: c, w: sz[0] * PT, h: sz[1] * PT });
+    });
+    return { bytes: buildPdf(pages, images), scale: 1 / frames[0].s, label: CAD.frameScaleLabel(frames[0].s), pages: pages.length };
+  }
+
+  // 선·칠·글자를 PDF 명령으로 (P = 도면 좌표 → 종이 pt, s = 도면 1mm가 종이 몇 mm)
+  function drawFlat(flat, P, s, PT, images) {
+    let c = "";
     const PDASH = { center: [8, 2, 1.5, 2], hidden: [3, 1.5], phantom: [8, 2, 1.5, 2, 1.5, 2] }; // 종이 mm (KS/ISO 128 비슷하게)
     flat.lines.forEach(function (l) {
       const d = PDASH[l.lt];
@@ -140,8 +195,11 @@
     c += "[] 0 d\n";
     flat.fills.forEach(function (f) {
       c += f.color.map(function (v) { return v.toFixed(3); }).join(" ") + " rg ";
-      f.pts.forEach(function (p, i) { const q = P(p[0], p[1]); c += q[0] + " " + q[1] + (i ? " l " : " m "); });
-      c += "h f\n";
+      (f.loops || [f.pts]).forEach(function (lp) {
+        lp.forEach(function (p, i) { const q = P(p[0], p[1]); c += q[0] + " " + q[1] + (i ? " l " : " m "); });
+        c += "h ";
+      });
+      c += f.loops ? "f*\n" : "f\n";
     });
     flat.texts.forEach(function (t) {
       if (t.dim) {
@@ -164,26 +222,7 @@
       if (size < 0.5) return;
       c += pdfText(t, P(t.x, t.y), size * PT, images);
     });
-    c += "Q\n";
-    // 표제란 글자
-    const today = new Date();
-    const date = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
-    const meta = S.doc.meta || {};
-    const gray = [0.45, 0.45, 0.45], black = [0, 0, 0];
-    const cells = [
-      [col[0], "도면번호 DWG NO.", meta.number || "-"],
-      [col[1], "재질 MATERIAL", meta.material || "-"],
-      [col[2], "작성 DRAWN", meta.author || "-"],
-      [col[3], "축척 SCALE", scaleLabel(s)],
-      [col[4], "날짜 DATE", date],
-    ];
-    cells.forEach(function (cell) {
-      c += pdfText({ text: cell[1], angle: 0, color: gray }, [((cell[0] + 1.5) * PT).toFixed(2), ((margin + titleH - 4) * PT).toFixed(2)], 2 * PT, images);
-      c += pdfText({ text: cell[2], angle: 0, color: black }, [((cell[0] + 1.5) * PT).toFixed(2), ((margin + 3.5) * PT).toFixed(2)], 3.4 * PT, images);
-    });
-    c += pdfText({ text: S.doc.name || "도면", angle: 0, color: black }, [((margin + 3) * PT).toFixed(2), ((margin + 7.5) * PT).toFixed(2)], 5 * PT, images);
-    c += pdfText({ text: (meta.note ? meta.note + "  ·  " : "") + "단위 mm · " + (options.paper || "A4") + " · 3각법", angle: 0, color: gray }, [((margin + 3) * PT).toFixed(2), ((margin + 2.5) * PT).toFixed(2)], 2.4 * PT, images);
-    return { bytes: buildPdf(c, images, pw * PT, ph * PT), scale: s, label: scaleLabel(s) };
+    return c;
   }
 
   // Helvetica(WinAnsi)로 바로 쓸 수 있는 글자 (영문·숫자·Ø·°·± 등 라틴-1)
@@ -231,7 +270,7 @@
     return { w: cv.width, h: cv.height, data: bytes };
   }
 
-  function buildPdf(content, images, wPt, hPt) {
+  function buildPdf(pages, images) {
     const enc = function (s) {
       const b = new Uint8Array(s.length);
       for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 255;
@@ -244,14 +283,18 @@
     function obj(n, body) { offsets[n] = length; push(n + " 0 obj\n"); [].concat(body).forEach(push); push("\nendobj\n"); }
 
     push("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n");
-    const imgStart = 6;
+    // 1 목록 · 2 쪽들 · 3 글꼴 · 그다음 쪽마다 (쪽, 내용) · 마지막에 글자 그림
+    const imgStart = 4 + pages.length * 2;
     let xobj = "";
     images.forEach(function (im, i) { xobj += "/" + im.name + " " + (imgStart + i) + " 0 R "; });
     obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    obj(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + wPt.toFixed(2) + " " + hPt.toFixed(2) + "] /Resources << /Font << /F1 4 0 R >> /XObject << " + xobj + ">> >> /Contents 5 0 R >>");
-    obj(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
-    obj(5, ["<< /Length " + content.length + " >>\nstream\n", content, "\nendstream"]);
+    obj(2, "<< /Type /Pages /Kids [" + pages.map(function (pg, i) { return (4 + i * 2) + " 0 R"; }).join(" ") + "] /Count " + pages.length + " >>");
+    obj(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+    pages.forEach(function (pg, i) {
+      const n = 4 + i * 2;
+      obj(n, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + pg.w.toFixed(2) + " " + pg.h.toFixed(2) + "] /Resources << /Font << /F1 3 0 R >> /XObject << " + xobj + ">> >> /Contents " + (n + 1) + " 0 R >>");
+      obj(n + 1, ["<< /Length " + pg.content.length + " >>\nstream\n", pg.content, "\nendstream"]);
+    });
     images.forEach(function (im, i) {
       obj(imgStart + i, ["<< /Type /XObject /Subtype /Image /Width " + im.w + " /Height " + im.h + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + im.data.length + " >>\nstream\n", im.data, "\nendstream"]);
     });
@@ -283,6 +326,10 @@
       out += '<poly' + (l.closed ? "gon" : "line") + ' points="' + l.pts.map(function (p) { return T(p[0], p[1]); }).join(" ") + '" fill="none" stroke="' + rgb(l.color) + '" stroke-width="' + (l.thin ? sw / 2 : sw) + '"' + dash + "/>\n";
     });
     flat.fills.forEach(function (f) {
+      if (f.loops) {
+        out += '<path fill-rule="evenodd" d="' + f.loops.map(function (lp) { return "M" + lp.map(function (p) { return T(p[0], p[1]); }).join(" L") + "Z"; }).join(" ") + '" fill="' + rgb(f.color) + '"/>\n';
+        return;
+      }
       out += '<polygon points="' + f.pts.map(function (p) { return T(p[0], p[1]); }).join(" ") + '" fill="' + rgb(f.color) + '"/>\n';
     });
     flat.texts.forEach(function (t) {
@@ -378,6 +425,29 @@
     g(0, "ENDSEC");
     T = EN;
     let dimNo = 0;
+    const written = {}, bnames = {};
+    // 블록 이름은 영문·숫자만 (한글 이름은 B1, B2 …)
+    function dxfBlockName(name) {
+      if (bnames[name]) return bnames[name];
+      const ok = /^[A-Za-z0-9_\-]+$/.test(name) ? name : "B" + (Object.keys(bnames).length + 1);
+      return (bnames[name] = ok);
+    }
+    function writePrims(P, lay, zz) {
+      P.lines.forEach(function (l) {
+        if (l.pts.length === 2 && !l.closed) { g(0, "LINE"); g(8, lay); g(10, l.pts[0][0]); g(20, l.pts[0][1]); g(30, zz); g(11, l.pts[1][0]); g(21, l.pts[1][1]); g(31, zz); return; }
+        g(0, "POLYLINE"); g(8, lay); g(66, 1); g(10, 0); g(20, 0); g(30, zz); g(70, l.closed ? 1 : 0);
+        l.pts.forEach(function (q) { g(0, "VERTEX"); g(8, lay); g(10, q[0]); g(20, q[1]); g(30, zz); });
+        g(0, "SEQEND"); g(8, lay);
+      });
+      P.fills.forEach(function (f) {
+        const q = f.pts;
+        if (!q || q.length < 3) return;
+        const q3 = q[3] || q[2];
+        g(0, "SOLID"); g(8, lay); g(10, q[0][0]); g(20, q[0][1]); g(30, zz); g(11, q[1][0]); g(21, q[1][1]); g(31, zz);
+        g(12, q3[0]); g(22, q3[1]); g(32, zz); g(13, q[2][0]); g(23, q[2][1]); g(33, zz);
+      });
+      P.texts.forEach(function (t) { g(0, "TEXT"); g(8, lay); g(10, t.x); g(20, t.y); g(30, zz); g(40, t.size); g(1, t.text); if (t.angle) g(50, t.angle); });
+    }
     S.doc.entities.forEach(function (e) {
       const z = e.z || 0;
       // 3D를 면으로 넣을 때는 두께(39)를 빼서 겹치지 않게
@@ -455,6 +525,26 @@
         case "rect": poly(CAD.outline(e), true); break;
         case "polyline": poly(e.pts, e.closed, e.bulges); break;
         case "text": head("TEXT"); g(10, e.x); g(20, e.y); g(30, z); g(40, e.size); g(1, e.text); break;
+        case "insert": {
+          const bn = dxfBlockName(e.name);
+          if (!written[bn]) {
+            written[bn] = true;
+            const keep = T;
+            T = BL;
+            g(0, "BLOCK"); g(8, "0"); g(2, bn); g(70, 0); g(10, 0); g(20, 0); g(30, 0); g(3, bn);
+            writePrims(CAD.prims({ type: "insert", name: e.name, x: 0, y: 0, s: 1, rot: 0, mx: 1, layer: "0" }, { noFill: true }), "0", 0);
+            g(0, "ENDBLK"); g(8, "0");
+            T = keep;
+          }
+          head("INSERT"); g(2, bn); g(10, e.x); g(20, e.y); g(30, z);
+          g(41, e.s); g(42, e.s * (e.mx < 0 ? -1 : 1)); g(43, e.s); if (e.rot) g(50, e.rot);
+          break;
+        }
+        default: {
+          // 새 도형: 선 → LINE/POLYLINE, 칠 → SOLID, 글자 → TEXT
+          const P = CAD.prims && CAD.prims(e, { noFill: true });
+          if (P) writePrims(P, e.layer, z);
+        }
       }
     });
     if (options.with3d && CAD.meshTriangles) {

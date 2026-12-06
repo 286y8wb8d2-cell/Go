@@ -28,7 +28,7 @@
   function setup(cells, Re, show, opts) {
     opts = opts || {};
     const obs = S.doc.entities.filter(function (e) {
-      return CAD.layerVisible(e) && e.wall !== false && e.height > 0 && e.type !== "text" && !CAD.isDim(e);
+      return CAD.layerVisible(e) && e.wall !== false && e.height > 0 && !CAD.isAnno(e);
     });
     if (!obs.length) throw new Error("3D 유체는 높이가 있는 도형이 장애물이에요. 도형을 선택해 속성에서 높이를 넣어 주세요");
     const ex = CAD.extents(obs);

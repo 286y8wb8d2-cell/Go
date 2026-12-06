@@ -559,9 +559,100 @@ async function testCad(browser) {
   await page.context().close();
 }
 
+// v7: 편집 명령 · 도형/주석 · 블록/도곽 · 3D 모델링
+async function testCadV7(browser) {
+  const page = await newPage(browser);
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  const r = await page.evaluate(() => {
+    const o = {};
+    const D = CAD.state.doc;
+    const reset = () => { D.entities = []; D.blocks = {}; CAD.changed(); };
+    // 자르기: 가로선 가운데를 세로선 두 개 사이에서 자름
+    reset();
+    CAD.add({ type: "line", x1: 0, y1: 0, x2: 100, y2: 0 });
+    CAD.add({ type: "line", x1: 30, y1: -10, x2: 30, y2: 10 });
+    CAD.add({ type: "line", x1: 70, y1: -10, x2: 70, y2: 10 });
+    CAD.trimAt(D.entities[0], [50, 0]);
+    o.trim = D.entities.filter((e) => e.y1 === 0 && e.y2 === 0).map((e) => [e.x1, e.x2].sort((a, b) => a - b).join("-")).sort().join(",");
+    // 배열
+    reset();
+    CAD.add({ type: "circle", cx: 0, cy: 0, r: 2 });
+    CAD.arrayRect(D.entities.slice(), 3, 2, 10, 10);
+    o.array = D.entities.length;
+    // 해치 (구멍 빼고) · 타원 넓이
+    reset();
+    CAD.add({ type: "rect", x: 0, y: 0, w: 100, h: 60 });
+    CAD.add({ type: "circle", cx: 50, cy: 30, r: 10 });
+    CAD.add({ type: "hatch", loops: CAD.hatchRegionAt([5, 5]), pattern: "ansi31", hs: 3 });
+    o.hatch = Math.round(CAD.measure(D.entities[2]).area);
+    o.hatchLines = CAD.prims(D.entities[2]).lines.length;
+    CAD.add({ type: "ellipse", cx: 0, cy: 0, rx: 30, ry: 10, rot: 20 });
+    o.ellipse = Math.round(CAD.measure(D.entities[3]).area);
+    ["leader", "dimang", "fcf", "rough", "spline"].forEach((t) => {
+      const src = { leader: { pts: [[0, 0], [10, 10]], text: "C2" }, dimang: { cx: 0, cy: 0, r: 20, a1: 0, a2: 60 }, fcf: { x: 0, y: 0, sym: "평행도", tol: "0.02", dat: "A" }, rough: { x: 0, y: 0, ra: "Ra 1.6" }, spline: { pts: [[0, 0], [10, 10], [20, 0]] } }[t];
+      CAD.add(Object.assign({ type: t }, src));
+    });
+    const svg = CAD.makeSvg();
+    o.svgHatch = (svg.match(/<polyline/g) || []).length > 40 && /60°/.test(svg) && /∥/.test(svg);
+    // 블록 · 도곽 · 여러 장 PDF · DXF INSERT
+    reset();
+    CAD.add({ type: "circle", cx: 0, cy: 0, r: 5 });
+    CAD.add({ type: "line", x1: -7, y1: 0, x2: 7, y2: 0 });
+    o.blockErr = CAD.defineBlock("bolt", D.entities.slice(), [0, 0], false);
+    CAD.add({ type: "insert", name: "bolt", x: 100, y: 50, s: 2, rot: 90 });
+    o.insertBox = CAD.bbox(D.entities[1]).map((v) => Math.round(v)).join(",");
+    CAD.placeFrame("A4", false, 0, null);
+    CAD.placeFrame("A3", false, 0, [2000, 0]);
+    o.pages = CAD.makePdf({}).pages;
+    o.pagesOff = CAD.makePdf({ frames: false }).pages;
+    o.dxfInsert = (CAD.makeDxf().match(/\r?\nINSERT\r?\n/g) || []).length;
+    o.explode = CAD.explodeInsert(D.entities[1]);
+    // 3D: 빼기 · 회전체
+    reset();
+    CAD.add({ type: "rect", x: 0, y: 0, w: 100, h: 100, height: 20 });
+    CAD.add({ type: "circle", cx: 50, cy: 50, r: 20, height: 40, z: -10 });
+    CAD.setBoolean(D.entities[0].id, [D.entities[1].id], "subtract");
+    CAD.showView("3d");
+    const vol = () => CAD.meshTriangles().map((m) => { let V = 0; m.tris.forEach(([a, b, c]) => { V += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6; }); return Math.round(Math.abs(V)); });
+    o.subtract = vol();
+    reset();
+    CAD.add({ type: "rect", x: 10, y: 0, w: 10, h: 20 });
+    CAD.setRevolve(D.entities[0], [0, 0, 0, 1], 360);
+    o.revolve = vol();
+    CAD.showView("2d");
+    return o;
+  });
+  check("CAD v7: 자르기(TRIM) 가운데 잘라 냄", r.trim === "0-30,70-100", r.trim);
+  check("CAD v7: 직사각형 배열 3×2", r.array === 6, r.array);
+  check("CAD v7: 해치는 구멍을 빼고 칠함", r.hatch === 6000 - 314 && r.hatchLines > 20, r.hatch + " " + r.hatchLines);
+  check("CAD v7: 타원 넓이", r.ellipse === 942, r.ellipse);
+  check("CAD v7: 각도 치수·기하공차·지시선이 SVG에", r.svgHatch === true);
+  check("CAD v7: 블록 정의·넣기(배율·회전)", r.blockErr === null && r.insertBox === "90,36,110,64" && r.explode === 2, JSON.stringify(r));
+  check("CAD v7: 도곽마다 PDF 한 장", r.pages === 2 && r.pagesOff === 1, r.pages + " " + r.pagesOff);
+  check("CAD v7: DXF에 블록 INSERT (정의한 자리 + 넣은 것 + 도곽 2)", r.dxfInsert === 4, r.dxfInsert);
+  // 200000 - π·20²·20 ≈ 174867 (원을 다각형으로 그려 조금 큼)
+  check("CAD v7: 3D 빼기(구멍 뚫기) 부피", r.subtract.length === 1 && Math.abs(r.subtract[0] - 174867) < 300, JSON.stringify(r.subtract));
+  check("CAD v7: 회전체 부피 (π·(20²-10²)·20)", r.revolve.length === 1 && Math.abs(r.revolve[0] - 18850) < 150, JSON.stringify(r.revolve));
+  // 명령줄: 정다각형 · 폴리선 C로 닫기 (C가 원 명령보다 먼저)
+  for (const cmd of ["POL", "6", "0,0", "20"]) { await page.fill("#cmd-input", cmd); await page.press("#cmd-input", "Enter"); }
+  const pg = await page.evaluate(() => { const e = CAD.state.doc.entities.at(-1); return e.type === "polyline" && e.pts.length === 6 && e.closed; });
+  check("CAD v7: 정다각형 명령 (POL)", pg);
+  await page.evaluate(() => CAD.cancel());
+  for (const cmd of ["PL", "0,0", "10,0", "10,10", "C"]) { await page.fill("#cmd-input", cmd); await page.press("#cmd-input", "Enter"); }
+  const pl = await page.evaluate(() => { const e = CAD.state.doc.entities.at(-1); return e.type === "polyline" && e.closed && e.pts.length === 3; });
+  check("CAD v7: 폴리선 그리다 C = 닫기", pl);
+  // 3D 화면 버튼: 단면
+  await page.evaluate(() => CAD.showView("3d"));
+  await page.click('[data-v3="section"]');
+  check("CAD v7: 3D 단면 보기 버튼", (await page.textContent('[data-v3="section"]')) === "단면 X" && (await page.isVisible("#sec-pos")));
+  check("CAD v7: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
+  await page.context().close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

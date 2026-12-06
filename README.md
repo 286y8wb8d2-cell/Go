@@ -287,5 +287,10 @@ backup.js     데이터 백업 (내보내기/불러오기)
 - **파일:** PDF(A4~A1, 표준 축척 자동, 표제란: 도면번호·재질·작성자), DXF R12(오토캐드·LibreCAD·FreeCAD, 선 종류·한글·곡선 폴리선, 치수는 진짜 DIMENSION 객체 + 블록, 3D 면 선택),
   STEP AP214(SolidWorks·Inventor·Fusion·FreeCAD·Ansys, 원·곡선 구간은 진짜 원통면), STL, OBJ, SVG, 도면 JSON. DXF 불러오기.
   DWG는 비공개 형식이라 직접 만들지 않음 → DXF를 오토캐드에서 열어 DWG로 저장하거나 ODA File Converter(무료)로 변환. DWF 대신 PDF.
-- 파일: `cad/core.js`(데이터·도형 계산) `view2d.js`(화면·도구·명령줄) `export.js`(PDF·DXF·SVG) `view3d.js`(three.js·STL·OBJ) `step.js`(STEP) `sim.js`(해석) `cfd3d.js`(3D 유체) `ai.js`(Claude) `app.js`(화면 연결)
-- 고치면 `cad/index.html`의 `?v=N`과 `data-version`을 올림. 테스트는 `tests/run.cjs`의 `testCad`.
+- **v7 (무카 CAD 벤치마킹):** 편집 명령 자르기 TR·연장 EX·모따기 CHA·배열 AR·신축 S·끊기 BR·분해 X /
+  스냅 종류 고르기(끝·중간·중심·사분점·교차·수직·접선·근처)·극좌표 추적·그립(점 끌기)·커서 옆 길이/각도 표시 /
+  타원 EL·정다각형 POL·스플라인 SPL·해치 H(구멍 빼고 빗금)·지시선 LE·각도 치수 DAN·기하공차 TOL·표면 거칠기 SR /
+  블록 B·블록넣기 I(DXF BLOCK/INSERT)·도곽 TB(용지 테두리+표제란, PDF는 도곽마다 한 장) /
+  3D 회전체 REV·합치기 UNI·빼기 SU·교집합 IN(3D 화면 버튼도)·단면 보기. 회전체·불리언 결과는 STL/OBJ에만 (STEP·해석은 밀어 올린 입체만).
+- 파일: `cad/core.js`(데이터·도형 계산) `view2d.js`(화면·도구·명령줄) `export.js`(PDF·DXF·SVG) `view3d.js`(three.js·STL·OBJ) `edit.js`(편집 명령) `shapes.js`(새 도형) `blocks.js`(블록·도곽) `model3d.js`(회전체·불리언) `step.js`(STEP) `sim.js`(해석) `cfd3d.js`(3D 유체) `ai.js`(Claude) `app.js`(화면 연결)
+- 고치면 `cad/index.html`의 `?v=N`과 `data-version`을 올림. 테스트는 `tests/run.cjs`의 `testCad`·`testCadV7`.

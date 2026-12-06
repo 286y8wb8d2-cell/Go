@@ -425,6 +425,16 @@
         CAD.draw();
       });
     });
+    // 점 잡기 종류 고르기 (기기에 저장)
+    $("btn-snaps").addEventListener("click", function () { $("snap-pop").hidden = !$("snap-pop").hidden; });
+    document.querySelectorAll("[data-snap]").forEach(function (c) {
+      c.checked = CAD.opts.snaps[c.dataset.snap] !== false;
+      c.addEventListener("change", function () {
+        CAD.opts.snaps[c.dataset.snap] = c.checked;
+        localStorage.setItem("cad-snaps", JSON.stringify(CAD.opts.snaps));
+      });
+    });
+    $("polar-step").addEventListener("change", function () { CAD.opts.polarStep = Number(this.value); });
     document.querySelectorAll("[data-v3]").forEach(function (b) {
       b.addEventListener("click", function () { if (b.dataset.v3 === "fit") CAD.fit3d(); else CAD.setView3d(b.dataset.v3); });
     });

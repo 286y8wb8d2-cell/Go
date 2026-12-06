@@ -17,6 +17,7 @@
     renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(window.devicePixelRatio || 1);
     renderer.setClearColor(0x1c1d22);
+    renderer.localClippingEnabled = true;
     host.appendChild(renderer.domElement);
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1e7);
@@ -28,6 +29,14 @@
     root = new THREE.Group();
     scene.add(root);
     bindInput(renderer.domElement);
+    document.querySelectorAll("[data-v3op]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        if (b.dataset.v3op === "revolve") { CAD.showView("2d"); CAD.setTool("revolve"); return; }
+        start3dOp(b.dataset.v3op);
+      });
+    });
+    const rng = document.getElementById("sec-pos");
+    if (rng) rng.addEventListener("input", function () { setSection(undefined, Number(rng.value) / 100); });
     document.addEventListener("cad-changed", function () { built = false; if (isShown()) rebuild(); });
     window.addEventListener("resize", resize);
     // 아래 속성 창이 생기거나 없어져 3D 칸 크기가 바뀌어도 맞춤
@@ -47,6 +56,43 @@
     return sh;
   }
 
+  // 단면 보기: 잘라 내는 평면 (켜면 모든 재질에 적용)
+  const section = { axis: null, pos: 0.5, planes: [] };
+  function solidMat(e) {
+    return new THREE.MeshStandardMaterial({ color: color(e), roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide, clippingPlanes: section.planes });
+  }
+  function lineMat(c) { return new THREE.LineBasicMaterial({ color: c, clippingPlanes: section.planes }); }
+  function addSolid(e, g) {
+    const m = new THREE.Mesh(g, solidMat(e));
+    m.userData.id = e.id;
+    m.userData.layer = e.layer;
+    root.add(m);
+    m.userData.edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), lineMat(0x111111));
+    root.add(m.userData.edges);
+    return m;
+  }
+  function updateSection() {
+    section.planes.length = 0;
+    const btn = document.querySelector('[data-v3="section"]'), rng = document.getElementById("sec-pos");
+    if (btn) btn.textContent = "단면 " + (section.axis ? section.axis.toUpperCase() : "끔");
+    if (rng) rng.hidden = !section.axis;
+    if (section.axis && root) {
+      const box = new THREE.Box3();
+      root.children.forEach(function (o) { if (o.isMesh) box.expandByObject(o); });
+      if (box.isEmpty()) box.set(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
+      const k = { x: 0, y: 1, z: 2 }[section.axis];
+      const lo = box.min.getComponent(k), hi = box.max.getComponent(k);
+      const n = new THREE.Vector3(); n.setComponent(k, -1);
+      section.planes.push(new THREE.Plane(n, lo + (hi - lo) * section.pos));
+    }
+    render();
+  }
+  function setSection(axis, pos) {
+    if (axis !== undefined) section.axis = axis;
+    if (pos !== undefined) section.pos = Math.max(0, Math.min(1, pos));
+    updateSection();
+  }
+
   function contains(outer, inner) {
     const b = CAD.bbox(inner), o = CAD.bbox(outer);
     if (b[0] < o[0] || b[1] < o[1] || b[2] > o[2] || b[3] > o[3]) return false;
@@ -60,8 +106,8 @@
       if (c.geometry) c.geometry.dispose();
     }
     const list = S.doc.entities.filter(CAD.layerVisible);
-    const solids = list.filter(function (e) { return CAD.isClosed(e) && e.height > 0; });
-    const holes = list.filter(function (e) { return CAD.isClosed(e) && !(e.height > 0); });
+    const solids = list.filter(function (e) { return CAD.isClosed(e) && e.height > 0 && !(e.rev > 0); });
+    const holes = list.filter(function (e) { return CAD.isClosed(e) && !(e.height > 0) && !(e.rev > 0); });
     const usedHoles = new Set();
     solids.forEach(function (e) {
       const sh = shapeFrom(e);
@@ -76,14 +122,32 @@
       });
       const g = new THREE.ExtrudeGeometry(sh, { depth: e.height, bevelEnabled: false, curveSegments: 48 });
       g.translate(0, 0, e.z || 0);
-      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: color(e), roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide }));
-      m.userData.id = e.id;
-      m.userData.layer = e.layer;
+      const m = addSolid(e, g);
       m.userData.entity = e;
       m.userData.holes = sh.holes.length ? holes.filter(function (hl) { return contains(e, hl); }) : [];
-      root.add(m);
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: 0x111111 }));
-      root.add(edges);
+    });
+    // 회전체
+    list.forEach(function (e) {
+      if (!(e.rev > 0) || !e.axis || !CAD.isClosed(e) || !CAD.latheGeometry) return;
+      try { addSolid(e, CAD.latheGeometry(e)).userData.rev = true; } catch (err) { CAD.message("회전체를 만들 수 없어요: " + err.message); }
+    });
+    // 불리언: 도구 입체를 대상 입체에 더하기/빼기/겹치기 (도형 순서대로)
+    const byId = {};
+    root.children.forEach(function (o) { if (o.isMesh && o.userData.id) byId[o.userData.id] = o; });
+    list.forEach(function (e) {
+      const tool = byId[e.id], target = byId[e.bto];
+      if (!e.bop || !tool || !target || tool === target || !CAD.csg) return;
+      try {
+        const g = CAD.csg(e.bop, target.geometry, tool.geometry);
+        target.geometry.dispose();
+        target.geometry = g;
+        root.remove(target.userData.edges);
+        target.userData.edges = new THREE.LineSegments(CAD.featureEdges(g, 25), lineMat(0x111111));
+        root.add(target.userData.edges);
+        target.userData.csg = true;
+        root.remove(tool); root.remove(tool.userData.edges);
+        byId[e.id] = target;
+      } catch (err) { CAD.message("불리언 계산 실패: " + err.message); }
     });
     // 벽: 높이 있는 열린 선
     list.forEach(function (e) {
@@ -106,13 +170,13 @@
     });
     // 나머지는 바닥에 선으로
     list.forEach(function (e) {
-      if (e.height > 0 || usedHoles.has(e.id) || e.type === "text") return;
+      if (e.height > 0 || usedHoles.has(e.id) || CAD.isAnno(e)) return;
       let pts;
       if (CAD.isDim(e)) return;
       pts = CAD.outline(e, 64);
       if (CAD.isClosed(e)) pts = pts.concat([pts[0]]);
       const g = new THREE.BufferGeometry().setFromPoints(pts.map(function (p) { return new THREE.Vector3(p[0], p[1], e.z || 0); }));
-      const ln = new THREE.Line(g, new THREE.LineBasicMaterial({ color: color(e) }));
+      const ln = new THREE.Line(g, lineMat(color(e)));
       ln.userData.id = e.id;
       root.add(ln);
     });
@@ -125,7 +189,7 @@
     grid.position.set((ex[0] + ex[2]) / 2, (ex[1] + ex[3]) / 2, -0.01);
     root.add(grid);
     built = true;
-    render();
+    updateSection();
   }
 
   function fit() {
@@ -219,6 +283,7 @@
     const hits = ray.intersectObjects(root.children.filter(function (o) { return o.userData.id; }), false);
     // 입체 면을 먼저, 없으면 가장 가까운 선
     const hit = hits.find(function (h) { return h.object.isMesh; }) || hits[0];
+    if (op3d) { pickForOp(hit ? hit.object.userData.id : null); return hit ? hit.object.userData.id : null; }
     if (!add) S.selection.clear();
     if (hit) {
       const id = hit.object.userData.id;
@@ -226,6 +291,36 @@
     }
     CAD.changed();
     return hit ? hit.object.userData.id : null;
+  }
+
+  // 3D에서 불리언: 버튼 → 기준 입체 톡 → 다른 입체 톡 → 완성
+  let op3d = null, hintText = null;
+  function hint(t) {
+    const h = document.querySelector("#view-3d .hint");
+    if (!h) return;
+    if (hintText === null) hintText = h.innerHTML;
+    if (t) h.textContent = t; else { h.innerHTML = hintText; hintText = null; }
+  }
+  function start3dOp(op) {
+    const names = CAD.BOOL_OPS || {};
+    if (op === "unbool") {
+      const list = CAD.selected();
+      if (!list.length) { hint("풀 입체를 먼저 톡 눌러 고른 뒤 '풀기'를 누르세요"); return; }
+      CAD.clearModel(list); hint(null); return;
+    }
+    op3d = { op: op, base: null };
+    S.selection.clear(); CAD.changed();
+    hint(names[op] + ": 기준 입체" + (op === "subtract" ? "(깎일 쪽)" : "") + "를 톡 누르세요");
+  }
+  function pickForOp(id) {
+    const names = CAD.BOOL_OPS || {};
+    if (!id) { op3d = null; hint(null); S.selection.clear(); CAD.changed(); return; }
+    if (!op3d.base) { op3d.base = id; S.selection.clear(); S.selection.add(id); CAD.changed(); hint(names[op3d.op] + ": 이제 " + (op3d.op === "subtract" ? "뺄" : "다른") + " 입체를 톡 누르세요"); return; }
+    const err = CAD.setBoolean(op3d.base, [id], op3d.op);
+    op3d = null;
+    S.selection.clear();
+    hint(err || null);
+    CAD.changed();
   }
 
   function pan(dx, dy) {
@@ -241,6 +336,7 @@
     if (name === "front") { cam.phi = Math.PI / 2; cam.theta = -Math.PI / 2; }
     if (name === "right") { cam.phi = Math.PI / 2; cam.theta = 0; }
     if (name === "iso") { cam.phi = Math.PI / 3.2; cam.theta = -Math.PI / 4; }
+    if (name === "section") { const order = [null, "x", "y", "z"]; setSection(order[(order.indexOf(section.axis) + 1) % 4]); return; }
     render();
   }
 
@@ -264,7 +360,7 @@
   // 밀어 올린 입체 목록 (STEP 내보내기용): 외곽 도형 + 구멍 도형
   function solidsList() {
     if (!built) rebuild();
-    return root.children.filter(function (m) { return m.isMesh && m.userData.entity; }).map(function (m) {
+    return root.children.filter(function (m) { return m.isMesh && m.userData.entity && !m.userData.csg; }).map(function (m) {
       return { e: m.userData.entity, holes: m.userData.holes || [] };
     });
   }
@@ -315,6 +411,8 @@
     init3d: init,
     show3d: show,
     pick3d: pickAt,
+    start3dOp: start3dOp,
+    setSection3d: setSection,
     fit3d: fit,
     setView3d: setView,
     makeStl: makeStl,
