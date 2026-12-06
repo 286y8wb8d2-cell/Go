@@ -19,7 +19,8 @@
   let canvas, ctx, W = 0, H = 0, dpr = 1;
   let cursor = null; // 화면상의 마지막 커서 (world 좌표 + 스냅 정보)
   let tool = null; // 지금 쓰는 도구 상태
-  let gripDrag = null; // 고른 도형의 점(그립)을 끄는 중: { e, g, preview }
+  let gripDrag = null;
+  let boxRect = null; // 끌어서 고르는 상자 (화면 좌표 a, b) // 고른 도형의 점(그립)을 끄는 중: { e, g, preview }
 
   // ---------- 좌표 바꾸기 ----------
   function toScreen(x, y) {
@@ -294,6 +295,17 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     renderTo(ctx, W, H, view, { grid: opts.grid, limits: true, selection: S.selection });
     drawGrips();
+    if (boxRect) {
+      const a = boxRect.a, b = boxRect.b, cross = b[0] < a[0];
+      ctx.save();
+      ctx.fillStyle = cross ? "rgba(27,175,122,0.12)" : "rgba(42,120,214,0.15)";
+      ctx.strokeStyle = cross ? "#1baf7a" : "#2a78d6";
+      ctx.lineWidth = 1;
+      ctx.setLineDash(cross ? [6, 4] : []);
+      ctx.fillRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+      ctx.strokeRect(Math.min(a[0], b[0]) + 0.5, Math.min(a[1], b[1]) + 0.5, Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+      ctx.restore();
+    }
     if (gripDrag && gripDrag.preview) {
       try { drawEntity(ctx, gripDrag.preview, toScreen, view.scale, "#7fc4ff", false, {}); } catch (err) {}
     }
@@ -1161,6 +1173,14 @@
     if (Math.hypot(xy[0] - gesture.start[0], xy[1] - gesture.start[1]) > 8) gesture.moved = true;
     // 선택 도구에서 끌면 화면 이동, 그리기 도구에서는 점 위치 미리보기
     const drawing = tool && tool.name !== "select" && !tool.picking;
+    // 마우스 왼쪽으로 끌기 = 상자로 고르기 (오토캐드: → 창 안에 다 든 것, ← 걸친 것까지)
+    if ((gesture.type === "box" || (gesture.type === "tap" && gesture.mouse && gesture.button === 0)) && !drawing && gesture.moved) {
+      gesture.type = "box";
+      gesture.last = xy;
+      boxRect = { a: gesture.start, b: xy };
+      draw();
+      return;
+    }
     if (gesture.type === "pan" || (!drawing && gesture.moved)) {
       gesture.type = "pan";
       view.cx -= dx / view.scale;
@@ -1198,6 +1218,15 @@
       } else draw();
       return;
     }
+    if (g.type === "box") {
+      boxRect = null;
+      const hits = boxSelect(g.start, xy);
+      if (ev.shiftKey) hits.forEach(function (id) { S.selection.delete(id); }); // Shift+끌기 = 빼기
+      else hits.forEach(function (id) { S.selection.add(id); });
+      CAD.changed();
+      if (hits.length && tool && tool.name === "select") message(hits.length + "개 골랐어요" + (S.selection.size !== hits.length ? " (모두 " + S.selection.size + "개)" : ""));
+      return;
+    }
     // 오른쪽 클릭(끌지 않음) = 바로 가기 메뉴
     if (g.type === "pan" && g.button === 2 && !g.moved) {
       document.dispatchEvent(new CustomEvent("cad-context", { detail: { x: ev.clientX, y: ev.clientY } }));
@@ -1217,6 +1246,45 @@
       CAD.changed();
     }
   }
+
+  // 상자 고르기: 왼→오른쪽은 상자 안에 다 들어간 도형, 오른→왼쪽은 걸치기만 해도
+  function boxSelect(sa, sb) {
+    const p = toWorld(sa[0], sa[1]), q = toWorld(sb[0], sb[1]);
+    const x0 = Math.min(p[0], q[0]), x1 = Math.max(p[0], q[0]), y0 = Math.min(p[1], q[1]), y1 = Math.max(p[1], q[1]);
+    const cross = sb[0] < sa[0];
+    const inside = function (v) { return v[0] >= x0 && v[0] <= x1 && v[1] >= y0 && v[1] <= y1; };
+    const segHit = function (a, b) {
+      if (inside(a) || inside(b)) return true;
+      const E = [[[x0, y0], [x1, y0]], [[x1, y0], [x1, y1]], [[x1, y1], [x0, y1]], [[x0, y1], [x0, y0]]];
+      return E.some(function (s) { return segX(a, b, s[0], s[1]); });
+    };
+    const out = [];
+    S.doc.entities.forEach(function (e) {
+      if (!CAD.layerVisible(e)) return;
+      let bb;
+      try { bb = CAD.bbox(e); } catch (err) { return; }
+      if (!bb || !isFinite(bb[0])) return;
+      if (!cross) { if (bb[0] >= x0 && bb[2] <= x1 && bb[1] >= y0 && bb[3] <= y1) out.push(e.id); return; }
+      if (bb[2] < x0 || bb[0] > x1 || bb[3] < y0 || bb[1] > y1) return;
+      if (bb[0] >= x0 && bb[2] <= x1 && bb[1] >= y0 && bb[3] <= y1) { out.push(e.id); return; }
+      let pts = [];
+      try { pts = CAD.outline(e) || []; } catch (err) { pts = []; }
+      if (pts.length < 2) { out.push(e.id); return; } // 글자·치수 등: 상자와 겹치면
+      const closed = CAD.isClosed(e);
+      for (let i = 0; i < pts.length - 1 + (closed ? 1 : 0); i++) {
+        if (segHit(pts[i], pts[(i + 1) % pts.length])) { out.push(e.id); return; }
+      }
+      // 닫힌 도형이 상자를 통째로 품는 경우
+      if (closed && CAD.pointInPoly((x0 + x1) / 2, (y0 + y1) / 2, pts)) out.push(e.id);
+    });
+    return out;
+  }
+  function segX(a, b, c, d) {
+    const o = function (p, q, r) { return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); };
+    const d1 = o(c, d, a), d2 = o(c, d, b), d3 = o(a, b, c), d4 = o(a, b, d);
+    return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
+  }
+  CAD.boxSelect = function (sa, sb) { return boxSelect(sa, sb); };
 
   function updateCoords() {
     const el = document.getElementById("cad-coords");

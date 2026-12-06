@@ -770,6 +770,19 @@ async function testCadDesktop(browser) {
   check("CAD v12: 휠 버튼 두 번 = 전체 보기", s1 < s0, s0 + " → " + s1);
   const tb = await page.evaluate(() => { const t = document.querySelector("#view-2d .toolbar.tools"); const r = t.getBoundingClientRect(); return { cut: [...t.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().right > r.right + 1).length }; });
   check("CAD v15: 넓은 화면에서 도구가 잘리지 않음", tb.cut === 0, JSON.stringify(tb));
+  // 마우스로 끌어 상자 고르기: 왼→오른 = 다 든 것만, 오른→왼 = 걸친 것까지
+  await page.evaluate(() => { CAD.replaceDoc(CAD.newDoc()); CAD.add({ type: "line", x1: 0, y1: 0, x2: 10, y2: 0 }); CAD.add({ type: "line", x1: 0, y1: 5, x2: 100, y2: 5 }); CAD.view.cx = 0; CAD.view.cy = 0; CAD.view.scale = 4; CAD.state.selection.clear(); CAD.changed(); });
+  const cb = await page.locator("#cad-canvas").boundingBox();
+  const W2 = (x, y) => [cb.x + cb.width / 2 + x * 4, cb.y + cb.height / 2 - y * 4];
+  const drag = async (a, b) => { await page.mouse.move(a[0], a[1]); await page.mouse.down(); await page.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, { steps: 3 }); await page.mouse.move(b[0], b[1], { steps: 3 }); await page.mouse.up(); await page.waitForTimeout(100); };
+  const v0 = await page.evaluate(() => [CAD.view.cx, CAD.view.cy]);
+  await drag(W2(-5, 10), W2(20, -5));
+  const win = await page.evaluate(() => ({ n: CAD.state.selection.size, v: [CAD.view.cx, CAD.view.cy] }));
+  check("CAD v16: 끌기(왼→오른) = 상자 안 도형만 선택", win.n === 1 && win.v[0] === v0[0] && win.v[1] === v0[1], JSON.stringify(win));
+  await page.evaluate(() => { CAD.state.selection.clear(); CAD.changed(); });
+  await drag(W2(20, 10), W2(-5, -5));
+  check("CAD v16: 끌기(오른→왼) = 걸친 도형까지", (await page.evaluate(() => CAD.state.selection.size)) === 2);
+  await page.evaluate(() => { CAD.state.selection.clear(); CAD.changed(); });
   await page.click("#btn-menu");
   await page.waitForTimeout(200);
   const ad = await page.evaluate(() => ({ hidden: document.getElementById("ad-slot").hidden, ext: [...document.scripts].filter((x) => /daumcdn|googlesyndication/.test(x.src)).length }));
