@@ -37,7 +37,7 @@
   function piecesOf(c) {
     const P = CAD.prims(c);
     if (P) return P;
-    if (c.type === "text") return { lines: [], fills: [], texts: [{ x: c.x, y: c.y, size: c.size, text: c.text, angle: 0 }] };
+    if (c.type === "text") return { lines: [], fills: [], texts: [{ x: c.x, y: c.y, size: c.size, text: c.text, angle: c.angle || 0 }] };
     if (CAD.isDim(c)) return { lines: [], fills: [], texts: [] };
     const seg = c.type === "arc" ? Math.max(8, Math.round(CAD.arcSweep(c) / 3)) : 96;
     return { lines: [{ pts: CAD.outline(c, seg), closed: CAD.isClosed(c), geo: true }], fills: [], texts: [] };

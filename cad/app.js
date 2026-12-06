@@ -366,7 +366,12 @@
         if (/\.dxf$/i.test(file.name) || /^\s*0\s*\r?\n\s*SECTION/.test(text)) {
           const r = CAD.importDxf(text);
           CAD.zoomExtents();
-          CAD.message("DXF에서 도형 " + r.count + "개를 불러왔어요" + (r.skipped ? " (못 읽은 것 " + r.skipped + "개)" : ""));
+          const sk = Object.keys(r.skippedTypes || {}).map(function (k) { return k + " " + r.skippedTypes[k]; }).join(", ");
+          CAD.message("DXF에서 도형 " + r.count + "개" + (r.blocks ? " · 블록 " + r.blocks + "종류" : "") + "를 불러왔어요" +
+            (r.units && r.units !== "mm" ? "\n⚠ 도면 단위가 " + r.units + "예요 (숫자는 그대로, mm로 읽음)" : "") +
+            (r.paper ? "\n종이 공간(배치) 도형 " + r.paper + "개는 건너뜀" : "") +
+            (r.approx ? "\n가로·세로 배율이 다른 블록 " + r.approx + "개는 비슷하게 맞춤" : "") +
+            (r.skipped ? "\n못 읽은 것 " + r.skipped + "개" + (sk ? " (" + sk + ")" : "") : ""));
         } else {
           const d = JSON.parse(text);
           if (!d || !Array.isArray(d.entities)) throw new Error("도면 파일이 아니에요");

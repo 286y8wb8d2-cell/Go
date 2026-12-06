@@ -676,9 +676,50 @@ async function testCadV7(browser) {
   await page.context().close();
 }
 
+// v10: 실제 오토캐드 DXF 열기 (공개 예제: ezdxf 프로젝트의 AutoCAD 저장 파일 + 직접 만든 기능 파일)
+async function testCadDxf(browser) {
+  const page = await newPage(browser);
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  const read = (n) => require("fs").readFileSync(require("path").join(__dirname, "fixtures", "dxf", n + ".dxf"), "utf8");
+  const load = (t) => page.evaluate((txt) => {
+    CAD.state.doc.entities = []; CAD.state.doc.blocks = {};
+    const r = CAD.importDxf(txt);
+    const types = {};
+    CAD.state.doc.entities.forEach((e) => { types[e.type] = (types[e.type] || 0) + 1; });
+    return Object.assign(r, { types });
+  }, t);
+  const h1 = await load(read("hatches_1"));
+  check("DXF: 오토캐드 해치 파일 (해치 10개, 단위 인치 알림)", h1.types.hatch === 10 && h1.skipped === 0 && h1.units === "인치", JSON.stringify(h1));
+  const h2 = await load(read("hatches_2"));
+  const h2area = await page.evaluate(() => CAD.state.doc.entities.filter((e) => e.type === "hatch").map((e) => Math.round(CAD.measure(e).area)));
+  check("DXF: 곡선 경계 해치 (선·호·타원·스플라인 모서리)", h2.types.hatch === 2 && h2area.every((a) => a > 0) && Math.abs(h2area[0] - h2area[1]) / h2area[0] < 0.05, JSON.stringify(h2area));
+  const tx = await load(read("text"));
+  const rot = await page.evaluate(() => CAD.state.doc.entities.filter((e) => e.type === "text" && e.angle).length);
+  check("DXF: 글자 파일 (TEXT·MTEXT·회전·블록·종이 공간 건너뜀)", tx.types.text > 100 && rot > 10 && tx.blocks === 2 && tx.paper === 2 && tx.skipped === 0, JSON.stringify(tx) + " rot " + rot);
+  const co = await load(read("colors"));
+  check("DXF: 블록 넣기(INSERT) 파일", co.types.insert === 4 && co.blocks === 3 && co.skipped === 0, JSON.stringify(co));
+  const ft = await load(read("features"));
+  const v = await page.evaluate(() => {
+    const E = CAD.state.doc.entities, by = (t) => E.filter((e) => e.type === t);
+    return {
+      bb: CAD.bbox(by("insert")[0]).map(Math.round).join(","), inserts: by("insert").length,
+      ell: by("ellipse").map((e) => e.rx + "/" + e.ry).join(), arc: by("arc").map((e) => [e.cx, e.a1, e.a2].join("/")).join(),
+      texts: by("text").map((e) => e.text + "@" + (e.angle || 0)).join("|"), ang: by("dimang").map((e) => Math.round(e.a1) + "-" + Math.round(e.a2)).join(),
+      cl: (CAD.layerByName("CL") || {}).lt + ":" + Boolean((CAD.layerByName("CL") || {}).hidden),
+    };
+  });
+  check("DXF: 블록 기준점·배율·회전 + 배열 INSERT 3×2 + 속성", v.bb === "90,-14,110,14" && v.inserts === 7 && /M8x20/.test(v.texts), JSON.stringify(v));
+  check("DXF: 타원·대칭된 호(돌출 -Z)·각도 치수", v.ell === "20/10" && v.arc === "200/90/180" && v.ang === "0-90", JSON.stringify(v));
+  check("DXF: MTEXT 서식 지우고 줄 나눔, %%c, 회전 글자", /Line one@0\|Second line@0\|a1\/2b@0\|Ø10 THRU@90/.test(v.texts), v.texts);
+  check("DXF: 층 선 종류·꺼진 층, 종이 공간 건너뜀", v.cl === "center:true" && ft.paper === 1 && ft.units === "mm", v.cl + " " + JSON.stringify(ft));
+  check("DXF: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
+  await page.context().close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

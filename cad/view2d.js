@@ -159,7 +159,8 @@
         if (px < 2) { c.fillRect(s[0], s[1] - px, e.text.length * px * 0.6, Math.max(px, 1)); break; }
         c.font = px + "px -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
         c.textBaseline = "alphabetic";
-        c.fillText(e.text, s[0], s[1]);
+        if (e.angle) { c.save(); c.translate(s[0], s[1]); c.rotate((-e.angle * Math.PI) / 180); c.fillText(e.text, 0, 0); c.restore(); }
+        else c.fillText(e.text, s[0], s[1]);
         break;
       }
       case "dim":

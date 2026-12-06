@@ -144,7 +144,11 @@ window.CAD = window.CAD || {};
       bl = e.pts.map(function (_, i) { const v = Number(bl[i]); return isFinite(v) ? Math.max(-1e3, Math.min(1e3, v)) : 0; });
       if (bl.some(function (v) { return Math.abs(v) > 1e-9; })) e.bulges = bl;
     }
-    if (src.type === "text") e.text = String(src.text == null ? "" : src.text);
+    if (src.type === "text") {
+      e.text = String(src.text == null ? "" : src.text);
+      const an = Number(src.angle);
+      if (isFinite(an) && Math.abs(an % 360) > 1e-9) e.angle = an; // 글자 회전(도)
+    }
     if (EXT[src.type] && EXT[src.type].normalize) EXT[src.type].normalize(src, e);
     if (src.mat && MATERIALS[src.mat]) e.mat = src.mat;
     PHYS.forEach(function (k) {
@@ -436,7 +440,12 @@ window.CAD = window.CAD || {};
     let pts;
     if (EXT[e.type] && EXT[e.type].bbox) return EXT[e.type].bbox(e);
     if (e.type === "circle") return [e.cx - e.r, e.cy - e.r, e.cx + e.r, e.cy + e.r];
-    if (e.type === "text") return [e.x, e.y, e.x + e.text.length * e.size * 0.75, e.y + e.size];
+    if (e.type === "text") {
+      const w = e.text.length * e.size * 0.75, a = ((e.angle || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+      const q = [[0, 0], [w, 0], [w, e.size], [0, e.size]].map(function (v) { return [e.x + v[0] * c - v[1] * s, e.y + v[0] * s + v[1] * c]; });
+      const xs = q.map(function (v) { return v[0]; }), ys = q.map(function (v) { return v[1]; });
+      return [Math.min.apply(null, xs), Math.min.apply(null, ys), Math.max.apply(null, xs), Math.max.apply(null, ys)];
+    }
     if (e.type === "dim") {
       const g = dimGeometry(e);
       pts = [[e.x1, e.y1], [e.x2, e.y2], g.a, g.b];
@@ -575,8 +584,12 @@ window.CAD = window.CAD || {};
         if (e.bulges && scale && scale.mirror) e.bulges = e.bulges.map(function (b) { return -b || 0; });
         break;
       case "text": {
-        const a = tp(e.x, e.y);
+        const r0 = ((e.angle || 0) * Math.PI) / 180;
+        const a = tp(e.x, e.y), d = tp(e.x + Math.cos(r0), e.y + Math.sin(r0));
+        let an = (Math.atan2(d[1] - a[1], d[0] - a[0]) * 180) / Math.PI;
+        if (scale && scale.mirror) { an += 180; while (an > 90) an -= 180; while (an <= -90) an += 180; } // 대칭해도 글자는 바로 읽히게
         e.x = a[0]; e.y = a[1];
+        if (Math.abs(an) > 1e-9) e.angle = an; else delete e.angle;
         if (scale) e.size *= scale.s;
         break;
       }

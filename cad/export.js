@@ -41,7 +41,7 @@
     const lines = [], texts = [], fills = [];
     list.forEach(function (e) {
       const color = paperColor(CAD.layerColor(e), mono);
-      if (e.type === "text") { texts.push({ x: e.x, y: e.y, size: e.size, text: e.text, angle: 0, color: color }); return; }
+      if (e.type === "text") { texts.push({ x: e.x, y: e.y, size: e.size, text: e.text, angle: e.angle || 0, color: color }); return; }
       if (e.type === "dim") {
         const g = CAD.dimGeometry(e);
         const ext = Math.sign(e.off || 1) * 2;
@@ -364,7 +364,7 @@
     return s.replace(/[^\x00-\x7e]/g, function (ch) { return "\\U+" + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0"); });
   }
   function undxfText(s) {
-    s = s.replace(/%%[cC]/g, "Ø").replace(/%%[dD]/g, "°").replace(/%%[pP]/g, "±");
+    s = s.replace(/%%[cC]/g, "Ø").replace(/%%[dD]/g, "°").replace(/%%[pP]/g, "±").replace(/%%[uUoOkK]/g, "").replace(/%%%/g, "%").replace(/\^[IJM]/g, " ");
     return s.replace(/\\U\+([0-9A-Fa-f]{4})/g, function (m, h) { return String.fromCharCode(parseInt(h, 16)); });
   }
 
@@ -524,7 +524,7 @@
         case "arc": head("ARC"); g(10, e.cx); g(20, e.cy); g(30, z); g(40, e.r); g(50, ((e.a1 % 360) + 360) % 360); g(51, ((e.a2 % 360) + 360) % 360); break;
         case "rect": poly(CAD.outline(e), true); break;
         case "polyline": poly(e.pts, e.closed, e.bulges); break;
-        case "text": head("TEXT"); g(10, e.x); g(20, e.y); g(30, z); g(40, e.size); g(1, e.text); break;
+        case "text": head("TEXT"); g(10, e.x); g(20, e.y); g(30, z); g(40, e.size); g(1, e.text); if (e.angle) g(50, e.angle); break;
         case "insert": {
           const bn = dxfBlockName(e.name);
           if (!written[bn]) {
@@ -565,13 +565,17 @@
     return L.join("\r\n") + "\r\n";
   }
 
+// ---------- DXF 읽기 ----------
+  // 오토캐드 도면(R12 ~ 2018)의 모형 공간: 선·원·호·폴리선·타원·스플라인·해치·글자(TEXT/MTEXT)·치수·지시선·솔리드,
+  // 블록(BLOCK/INSERT, 배열 INSERT, 속성 ATTRIB). 종이 공간(배치) 도형은 건너뜀.
+  const D2R = Math.PI / 180;
   function parseDxf(text) {
     const lines = text.split(/\r?\n/);
     const pairs = [];
     for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([parseInt(lines[i], 10), undxfText(lines[i + 1].trim())]);
-    const layers = {};
+    const layers = {}, blocks = {}, skippedTypes = {};
     const out = [];
-    let section = null, i = 0, skipped = 0;
+    let section = null, i = 0, skipped = 0, paper = 0, units = 0;
     function readEntity() {
       const type = pairs[i][1];
       const d = { type: type, codes: [] };
@@ -584,97 +588,414 @@
       return p ? p[1] : def;
     }
     function num(d, code, def) { const v = parseFloat(val(d, code, def)); return isFinite(v) ? v : def; }
+    function nums(d, code) { return d.codes.filter(function (c) { return c[0] === code; }).map(function (c) { return parseFloat(c[1]); }); }
+    function skip(type) { skipped++; skippedTypes[type] = (skippedTypes[type] || 0) + 1; }
+
+    // 원·호·폴리선 등은 "물체 좌표(OCS)"로 저장됨. 돌출 방향이 -Z면(대칭 복사한 도형) x를 뒤집어야 함
+    function flipped(d) { return num(d, 230, 1) < 0; }
+
+    // 균일 B-스플라인/NURBS 값 (de Boor)
+    function nurbs(ctrl, knots, w, p, N) {
+      const n = ctrl.length;
+      if (n < 2) return ctrl.slice();
+      if (!knots || knots.length !== n + p + 1) { knots = []; for (let k = 0; k < n + p + 1; k++) knots.push(k < p + 1 ? 0 : k > n - 1 ? n - p : k - p); }
+      const t0 = knots[p], t1 = knots[n], res = [];
+      for (let s = 0; s <= N; s++) {
+        let t = t0 + ((t1 - t0) * s) / N;
+        if (s === N) t = t1 - 1e-10 * Math.max(1, Math.abs(t1));
+        let k = p;
+        while (k < n - 1 && knots[k + 1] <= t) k++;
+        const dd = [];
+        for (let j = 0; j <= p; j++) {
+          const c = ctrl[k - p + j], ww = w && w.length === n ? w[k - p + j] : 1;
+          dd.push([c[0] * ww, c[1] * ww, ww]);
+        }
+        for (let r = 1; r <= p; r++) {
+          for (let j = p; j >= r; j--) {
+            const ii = k - p + j, den = knots[ii + p - r + 1] - knots[ii], a = den ? (t - knots[ii]) / den : 0;
+            dd[j] = [0, 1, 2].map(function (q) { return (1 - a) * dd[j - 1][q] + a * dd[j][q]; });
+          }
+        }
+        res.push([dd[p][0] / dd[p][2], dd[p][1] / dd[p][2]]);
+      }
+      return res;
+    }
+    function ellipsePoints(c, m, ratio, t0, t1, n) {
+      const L = Math.hypot(m[0], m[1]), ang = Math.atan2(m[1], m[0]), ca = Math.cos(ang), sa = Math.sin(ang);
+      if (t1 <= t0) t1 += Math.PI * 2;
+      const pts = [];
+      for (let k = 0; k <= n; k++) {
+        const t = t0 + ((t1 - t0) * k) / n, x = L * Math.cos(t), y = L * ratio * Math.sin(t);
+        pts.push([c[0] + x * ca - y * sa, c[1] + x * sa + y * ca]);
+      }
+      return pts;
+    }
+    // MTEXT 서식 코드 지우기 → 줄 목록
+    function mtextLines(s) {
+      s = s.replace(/\\\\/g, "\u0001").replace(/\\[Pp]/g, "\n").replace(/\\~/g, " ")
+        .replace(/\\S([^;^#/]*)[\^#/]([^;]*);/g, "$1/$2")
+        .replace(/\\[ACcFfHhQqTtWwp][^;]*;/g, "").replace(/\\[LlOoKkNn]/g, "").replace(/[{}]/g, "").replace(/\u0001/g, "\\");
+      return s.split("\n");
+    }
+    function textW(t, h) { return String(t).length * h * 0.62; }
+
+    // HATCH 경계 → 점 목록들
+    function hatchLoops(d) {
+      const c = d.codes, loops = [];
+      let k = c.findIndex(function (x) { return x[0] === 91; });
+      if (k < 0) return loops;
+      const nPaths = parseInt(c[k][1], 10);
+      k++;
+      const get = function () { return c[k++]; };
+      const F = function () { return parseFloat(get()[1]); };
+      const seek = function (code) { while (k < c.length && c[k][0] !== code) k++; };
+      for (let pth = 0; pth < nPaths && k < c.length; pth++) {
+        seek(92);
+        const flags = parseInt(get()[1], 10), pts = [];
+        if (flags & 2) {
+          // 폴리선 경계
+          seek(72); const hasB = parseInt(get()[1], 10); seek(73); get(); seek(93);
+          const nv = parseInt(get()[1], 10), vs = [];
+          for (let v = 0; v < nv; v++) {
+            seek(10); const x = F(); const y = F(); let b = 0;
+            if (hasB && c[k] && c[k][0] === 42) b = F();
+            vs.push([x, y, b]);
+          }
+          vs.forEach(function (v, j) {
+            const nx = vs[(j + 1) % vs.length];
+            pts.push([v[0], v[1]]);
+            if (v[2]) {
+              const g = CAD.bulgeArc([v[0], v[1]], [nx[0], nx[1]], v[2]);
+              const n = Math.max(4, Math.ceil(Math.abs(g.sweep) / (Math.PI / 24)));
+              for (let q = 1; q < n; q++) { const a = g.start + (g.sweep * q) / n; pts.push([g.cx + g.r * Math.cos(a), g.cy + g.r * Math.sin(a)]); }
+            }
+          });
+        } else {
+          seek(93);
+          const ne = parseInt(get()[1], 10);
+          for (let e = 0; e < ne && k < c.length; e++) {
+            seek(72);
+            const et = parseInt(get()[1], 10);
+            let seg = [];
+            if (et === 1) { const x1 = F(), y1 = F(), x2 = F(), y2 = F(); seg = [[x1, y1], [x2, y2]]; }
+            else if (et === 2) {
+              const cx = F(), cy = F(), r = F(), s = F(), en = F(), ccw = parseInt(get()[1], 10);
+              let a0 = s, a1 = en;
+              if (!ccw) { a0 = -s; a1 = -en; }
+              let sw = ccw ? a1 - a0 : a1 - a0;
+              if (ccw && sw <= 0) sw += 360;
+              if (!ccw && sw >= 0) sw -= 360;
+              const n = Math.max(4, Math.ceil(Math.abs(sw) / 7.5));
+              for (let q = 0; q <= n; q++) { const a = (a0 + (sw * q) / n) * D2R; seg.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
+            } else if (et === 3) {
+              const cx = F(), cy = F(), mx = F(), my = F(), ratio = F(), s = F(), en = F(), ccw = parseInt(get()[1], 10);
+              let t0 = s * D2R, t1 = en * D2R;
+              if (!ccw) { t0 = -s * D2R; t1 = -en * D2R; }
+              const ptsE = ccw ? ellipsePoints([cx, cy], [mx, my], ratio, t0, t1, 32) : ellipsePoints([cx, cy], [mx, my], ratio, t1, t0, 32).reverse();
+              seg = ptsE;
+            } else if (et === 4) {
+              seek(94); const deg = parseInt(get()[1], 10);
+              seek(95); const nk = parseInt(get()[1], 10); seek(96); const nc = parseInt(get()[1], 10);
+              const knots = [], ctrl = [], w = [];
+              for (let q = 0; q < nk; q++) { seek(40); knots.push(F()); }
+              for (let q = 0; q < nc; q++) { seek(10); const x = F(), y = F(); ctrl.push([x, y]); if (c[k] && c[k][0] === 42) w.push(F()); }
+              seg = nurbs(ctrl, knots, w.length === nc ? w : null, deg, Math.max(16, nc * 6));
+            }
+            seg.forEach(function (q) { const l = pts[pts.length - 1]; if (!l || Math.hypot(l[0] - q[0], l[1] - q[1]) > 1e-9) pts.push(q); });
+          }
+        }
+        // 원본 경계 개수(97)와 핸들(330)은 건너뜀
+        if (pts.length > 2) {
+          const f0 = pts[0], fl = pts[pts.length - 1];
+          if (Math.hypot(f0[0] - fl[0], f0[1] - fl[1]) < 1e-9) pts.pop();
+          loops.push(pts);
+        }
+      }
+      return loops;
+    }
+
+    // 한 도형 → 이 앱의 도형들 (sink에 넣음)
+    function conv(d, sink) {
+      const layer = val(d, 8, "0");
+      if (!(layer in layers)) layers[layer] = null;
+      const base = { layer: layer };
+      const h = num(d, 39, 0);
+      if (h) base.height = Math.abs(h);
+      const z = num(d, 30, 0);
+      if (z) base.z = z;
+      const fl = flipped(d);
+      const X = function (x) { return fl ? -x : x; };
+      const t = d.type;
+      if (t === "LINE") sink.push(Object.assign(base, { type: "line", x1: num(d, 10, 0), y1: num(d, 20, 0), x2: num(d, 11, 0), y2: num(d, 21, 0) }));
+      else if (t === "CIRCLE") sink.push(Object.assign(base, { type: "circle", cx: X(num(d, 10, 0)), cy: num(d, 20, 0), r: num(d, 40, 1) }));
+      else if (t === "ARC") {
+        let a1 = num(d, 50, 0), a2 = num(d, 51, 360);
+        if (fl) { const s = a1; a1 = 180 - a2; a2 = 180 - s; }
+        sink.push(Object.assign(base, { type: "arc", cx: X(num(d, 10, 0)), cy: num(d, 20, 0), r: num(d, 40, 1), a1: a1, a2: a2 }));
+      } else if (t === "LWPOLYLINE") {
+        const pts = [];
+        let cur = null;
+        d.codes.forEach(function (c) {
+          if (c[0] === 10) { cur = [X(parseFloat(c[1])), 0, 0]; pts.push(cur); }
+          if (c[0] === 20 && cur) cur[1] = parseFloat(c[1]);
+          if (c[0] === 42 && cur) cur[2] = (parseFloat(c[1]) || 0) * (fl ? -1 : 1);
+        });
+        delete base.z;
+        const el = num(d, 38, 0);
+        if (el) base.z = el;
+        if (pts.length >= 2) sink.push(Object.assign(base, { type: "polyline", pts: pts, closed: (parseInt(val(d, 70, "0"), 10) & 1) === 1 }));
+      } else if (t === "POLYLINE") {
+        const pts = d.verts.map(function (v) { return [X(v[0]), v[1], v[2] * (fl ? -1 : 1)]; });
+        if (pts.length >= 2) sink.push(Object.assign(base, { type: "polyline", pts: pts, closed: (parseInt(val(d, 70, "0"), 10) & 1) === 1 }));
+      } else if (t === "ELLIPSE") {
+        const c = [num(d, 10, 0), num(d, 20, 0)], m = [num(d, 11, 1), num(d, 21, 0)], ratio = num(d, 40, 1);
+        let t0 = num(d, 41, 0), t1 = num(d, 42, Math.PI * 2);
+        delete base.height;
+        const full = Math.abs(Math.abs(t1 - t0) - Math.PI * 2) < 1e-6;
+        if (full) {
+          const cx = fl ? -c[0] : c[0], mx = fl ? -m[0] : m[0], L = Math.hypot(mx, m[1]);
+          sink.push(Object.assign(base, { type: "ellipse", cx: cx, cy: c[1], rx: L, ry: L * ratio, rot: Math.atan2(m[1], mx) / D2R }));
+        } else {
+          const pts = ellipsePoints(c, m, ratio, t0, t1, 48).map(function (q) { return [X(q[0]), q[1]]; });
+          sink.push(Object.assign(base, { type: "polyline", pts: pts, closed: false }));
+        }
+      } else if (t === "SPLINE") {
+        delete base.height;
+        const deg = parseInt(val(d, 71, "3"), 10), xs = nums(d, 10), ys = nums(d, 20), knots = nums(d, 40), w = nums(d, 41);
+        const closed = (parseInt(val(d, 70, "0"), 10) & 1) === 1;
+        let pts;
+        if (xs.length >= 2) {
+          const ctrl = xs.map(function (x, k) { return [x, ys[k] || 0]; });
+          pts = nurbs(ctrl, knots, w.length === ctrl.length ? w : null, Math.min(deg, ctrl.length - 1), Math.min(400, Math.max(24, ctrl.length * 10)));
+        } else {
+          const fx = nums(d, 11), fy = nums(d, 21);
+          if (fx.length < 2) { skip(t); return; }
+          sink.push(Object.assign(base, { type: "spline", pts: fx.map(function (x, k) { return [x, fy[k] || 0]; }), closed: closed }));
+          return;
+        }
+        if (closed && pts.length > 2) pts.pop();
+        sink.push(Object.assign(base, { type: "polyline", pts: pts, closed: closed }));
+      } else if (t === "HATCH") {
+        delete base.height; delete base.z;
+        const loops = hatchLoops(d);
+        if (!loops.length) { skip(t); return; }
+        const name = String(val(d, 2, "")).toUpperCase(), solid = parseInt(val(d, 70, "0"), 10) === 1 || name === "SOLID";
+        const angs = nums(d, 53), ox = nums(d, 45), oy = nums(d, 46);
+        let pattern = "ansi31", ha = num(d, 52, 0), hs = 3.175 * num(d, 41, 1);
+        if (angs.length) {
+          ha = angs[0] - 45;
+          const sp = Math.hypot(ox[0] || 0, oy[0] || 0);
+          if (sp > 1e-9) hs = sp;
+          if (angs.length > 1 && angs.some(function (a) { return Math.abs(((a - angs[0]) % 180 + 180) % 180) > 1; })) pattern = "ansi37";
+        }
+        if (solid) pattern = "solid";
+        if (/GRADIENT/.test(name)) pattern = "solid";
+        sink.push(Object.assign(base, { type: "hatch", loops: loops, pattern: pattern, hs: hs, ha: ha }));
+      } else if (t === "SOLID" || t === "TRACE") {
+        delete base.height;
+        const q = [10, 11, 13, 12].map(function (cd) { return [X(num(d, cd, 0)), num(d, cd + 10, 0)]; });
+        const loop = q.filter(function (p, k) { return !k || Math.hypot(p[0] - q[k - 1][0], p[1] - q[k - 1][1]) > 1e-9; });
+        if (loop.length >= 3) sink.push(Object.assign(base, { type: "hatch", loops: [loop], pattern: "solid", hs: 3, ha: 0 }));
+      } else if (t === "LEADER") {
+        delete base.height; delete base.z;
+        const xs = nums(d, 10), ys = nums(d, 20);
+        if (xs.length >= 2) sink.push(Object.assign(base, { type: "leader", pts: xs.map(function (x, k) { return [x, ys[k] || 0]; }), text: "", size: 2.5 }));
+      } else if (t === "DIMENSION") {
+        // 치수 객체 → 이 앱의 치수 (가로·세로·정렬 / 각도 / 지름 / 반지름)
+        const kind = parseInt(val(d, 70, "0"), 10) & 7;
+        const P = function (c) { return [num(d, c, 0), num(d, c + 10, 0)]; };
+        delete base.z; delete base.height;
+        if (kind === 0 || kind === 1) {
+          const a = P(13), q = P(10);
+          let b = P(14);
+          if (kind === 0) {
+            // 회전(가로·세로) 치수: 그 방향으로 잰 길이가 되도록 둘째 점을 맞춤
+            const an = num(d, 50, 0) * D2R, ux = Math.cos(an), uy = Math.sin(an);
+            const tt = (b[0] - a[0]) * ux + (b[1] - a[1]) * uy;
+            if (Math.abs(tt) > 1e-9) b = [a[0] + ux * tt, a[1] + uy * tt];
+          }
+          const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+          const off = ((q[0] - a[0]) * -dy + (q[1] - a[1]) * dx) / len;
+          sink.push(Object.assign(base, { type: "dim", x1: a[0], y1: a[1], x2: b[0], y2: b[1], off: off }));
+        } else if (kind === 2 || kind === 5) {
+          let c, rays, arcP;
+          const ang = function (p) { return Math.atan2(p[1] - c[1], p[0] - c[0]) / D2R; };
+          if (kind === 2) {
+            c = CAD.lineHit(P(13), P(14), P(10), P(15));
+            if (!c) { skip("DIMENSION"); return; }
+            arcP = P(16);
+            const a = Math.atan2(P(14)[1] - P(13)[1], P(14)[0] - P(13)[0]) / D2R, b = Math.atan2(P(15)[1] - P(10)[1], P(15)[0] - P(10)[0]) / D2R;
+            rays = [a, a + 180, b, b + 180];
+          } else { c = P(15); arcP = P(10); rays = [ang(P(13)), ang(P(14))]; }
+          const n = function (x) { return ((x % 360) + 360) % 360; };
+          const r = rays.map(n).sort(function (p, q) { return p - q; }), A = n(ang(arcP));
+          let sec = [r[0], r[1]];
+          for (let k = 0; k < r.length; k++) {
+            const lo = r[k], hi = k + 1 < r.length ? r[k + 1] : r[0] + 360;
+            if ((A >= lo && A <= hi) || (A + 360 >= lo && A + 360 <= hi)) { sec = [lo, hi]; break; }
+          }
+          const rad = Math.hypot(arcP[0] - c[0], arcP[1] - c[1]);
+          if (rad > 0) sink.push(Object.assign(base, { type: "dimang", cx: c[0], cy: c[1], r: rad, a1: sec[0], a2: sec[1] }));
+        } else if (kind === 3) {
+          const a = P(10), b = P(15);
+          const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
+          sink.push(Object.assign(base, { type: "dimdia", cx: cx, cy: cy, r: Math.hypot(b[0] - cx, b[1] - cy), ang: Math.atan2(b[1] - cy, b[0] - cx) / D2R }));
+        } else if (kind === 4) {
+          const c = P(10), b = P(15);
+          sink.push(Object.assign(base, { type: "dimrad", cx: c[0], cy: c[1], r: Math.hypot(b[0] - c[0], b[1] - c[1]), ang: Math.atan2(b[1] - c[1], b[0] - c[0]) / D2R }));
+        } else skip("DIMENSION(좌표)");
+      } else if (t === "TEXT" || t === "ATTRIB") {
+        if (t === "ATTRIB" && (parseInt(val(d, 70, "0"), 10) & 1)) return; // 숨은 속성
+        delete base.height; delete base.z;
+        const s = String(val(d, 1, "")), hh = num(d, 40, 2.5), hz = parseInt(val(d, 72, "0"), 10), vt = parseInt(val(d, t === "ATTRIB" ? 74 : 73, "0"), 10);
+        let x = X(num(d, 10, 0)), y = num(d, 20, 0), an = num(d, 50, 0);
+        if (fl) { an = 180 - an; while (an > 90) an -= 180; while (an <= -90) an += 180; }
+        if (hz || vt) {
+          x = X(num(d, 11, x)); y = num(d, 21, y);
+          // 맞춤점에서 글자 왼쪽 아래(기준선)까지: 글자 방향으로 dx, 수직으로 dy
+          let dx = 0, dy = 0;
+          if (hz === 1 || hz === 4) dx = -textW(s, hh) / 2;
+          else if (hz === 2) dx = -textW(s, hh);
+          if (vt === 2 || hz === 4) dy = -hh / 2;
+          else if (vt === 3) dy = -hh;
+          const ca = Math.cos(an * D2R), sa = Math.sin(an * D2R);
+          x += dx * ca - dy * sa; y += dx * sa + dy * ca;
+        }
+        if (s.trim()) sink.push(Object.assign(base, { type: "text", x: x, y: y, size: hh, text: s, angle: an }));
+      } else if (t === "MTEXT") {
+        delete base.height; delete base.z;
+        const raw = d.codes.filter(function (c) { return c[0] === 3; }).map(function (c) { return c[1]; }).join("") + String(val(d, 1, ""));
+        const hh = num(d, 40, 2.5), at = parseInt(val(d, 71, "1"), 10), gap = hh * 1.667 * num(d, 44, 1);
+        const ls = mtextLines(raw).filter(function (l, k, arr) { return l.trim() || k < arr.length - 1; });
+        const x0 = num(d, 10, 0), y0 = num(d, 20, 0), total = (ls.length - 1) * gap + hh;
+        // 글자 방향: 11/21(방향 벡터)이 있으면 그것, 아니면 50(각도)
+        const an = val(d, 11, null) !== null ? Math.atan2(num(d, 21, 0), num(d, 11, 1)) / D2R : num(d, 50, 0);
+        const ca = Math.cos(an * D2R), sa = Math.sin(an * D2R);
+        const top = at <= 3 ? 0 : at <= 6 ? total / 2 : total; // 삽입점에서 첫 줄 위까지
+        ls.forEach(function (l, k) {
+          if (!l.trim()) return;
+          let dx = 0;
+          if (at % 3 === 2) dx = -textW(l, hh) / 2;
+          else if (at % 3 === 0) dx = -textW(l, hh);
+          const dy = top - hh - k * gap;
+          sink.push(Object.assign({}, base, { type: "text", x: x0 + dx * ca - dy * sa, y: y0 + dx * sa + dy * ca, size: hh, text: l, angle: an }));
+        });
+      } else if (t === "INSERT") {
+        delete base.height;
+        const name = String(val(d, 2, ""));
+        let sx = num(d, 41, 1), sy = num(d, 42, 1), rot = num(d, 50, 0);
+        let x = num(d, 10, 0);
+        if (fl) { x = -x; sx = -sx; rot = 180 - rot; }
+        let mx = 1;
+        if (sx < 0 && sy < 0) { rot += 180; sx = -sx; sy = -sy; }
+        else if (sy < 0) { mx = -1; sy = -sy; }
+        else if (sx < 0) { mx = -1; sx = -sx; rot += 180; }
+        const s = Math.abs(sx - sy) < 1e-9 ? sx : Math.sqrt(sx * sy); // 가로·세로 배율이 다르면 평균 (근사)
+        const cols = Math.max(1, parseInt(val(d, 70, "1"), 10) || 1), rows = Math.max(1, parseInt(val(d, 71, "1"), 10) || 1);
+        const cs = num(d, 44, 0), rs = num(d, 45, 0), r0 = num(d, 50, 0) * D2R;
+        for (let rr = 0; rr < rows; rr++) for (let cc = 0; cc < cols; cc++) {
+          const dx = cc * cs, dy = rr * rs;
+          sink.push(Object.assign({}, base, { type: "insert", name: name, x: x + dx * Math.cos(r0) - dy * Math.sin(r0), y: num(d, 20, 0) + dx * Math.sin(r0) + dy * Math.cos(r0), s: s || 1, rot: rot, mx: mx, _nonUniform: Math.abs(sx - sy) > 1e-9 }));
+        }
+        (d.attribs || []).forEach(function (a) { conv(a, sink); });
+      } else if (t === "ATTDEF" || t === "POINT" || t === "VIEWPORT" || t === "ACAD_PROXY_ENTITY") { if (t !== "ATTDEF" && t !== "VIEWPORT") skip(t); }
+      else skip(t);
+    }
+
+    // 다음 도형 읽기 (POLYLINE·INSERT 뒤에 따라오는 VERTEX·ATTRIB까지 묶음)
+    function readFull() {
+      const d = readEntity();
+      if (d.type === "POLYLINE") {
+        d.verts = [];
+        while (i < pairs.length && pairs[i][0] === 0 && pairs[i][1] === "VERTEX") {
+          const v = readEntity();
+          if (parseInt(val(v, 70, "0"), 10) & 16) continue; // 스플라인 조정점
+          d.verts.push([num(v, 10, 0), num(v, 20, 0), num(v, 42, 0)]);
+        }
+        if (i < pairs.length && pairs[i][1] === "SEQEND") readEntity();
+      } else if (d.type === "INSERT" && val(d, 66, "0") === "1") {
+        d.attribs = [];
+        while (i < pairs.length && pairs[i][0] === 0 && pairs[i][1] === "ATTRIB") d.attribs.push(readEntity());
+        if (i < pairs.length && pairs[i][1] === "SEQEND") readEntity();
+      }
+      return d;
+    }
+
+    let blk = null;
     while (i < pairs.length) {
       const p = pairs[i];
       if (p[0] === 0 && p[1] === "SECTION") { section = pairs[i + 1] && pairs[i + 1][1]; i += 2; continue; }
       if (p[0] === 0 && p[1] === "ENDSEC") { section = null; i++; continue; }
+      if (p[0] === 9 && p[1] === "$INSUNITS" && section === "HEADER") { units = parseInt(pairs[i + 1][1], 10) || 0; i += 2; continue; }
       if (p[0] === 0 && section === "TABLES" && p[1] === "LAYER") {
         const d = readEntity();
         const name = val(d, 2, "0");
-        layers[name] = { color: fromAci(Math.abs(parseInt(val(d, 62, "7"), 10))), lt: String(val(d, 6, "CONTINUOUS")).toUpperCase() };
+        layers[name] = { color: fromAci(Math.abs(parseInt(val(d, 62, "7"), 10))), lt: String(val(d, 6, "CONTINUOUS")).toUpperCase(), off: parseInt(val(d, 62, "7"), 10) < 0 };
         continue;
       }
+      if (p[0] === 0 && section === "BLOCKS") {
+        if (p[1] === "BLOCK") {
+          const d = readEntity();
+          const name = String(val(d, 2, ""));
+          // 모형·종이 공간과 치수 모양(*D)은 블록으로 쓰지 않음
+          blk = /^\*(MODEL_SPACE|PAPER_SPACE|D\d)/i.test(name) || !name ? null : { name: name, base: [num(d, 10, 0), num(d, 20, 0)], ents: [] };
+          continue;
+        }
+        if (p[1] === "ENDBLK") { if (blk) blocks[blk.name] = blk; blk = null; readEntity(); continue; }
+        if (p[0] === 0) { const d = readFull(); if (blk) conv(d, blk.ents); continue; }
+      }
       if (p[0] === 0 && section === "ENTITIES") {
-        const d = readEntity();
-        const layer = val(d, 8, "0");
-        if (!(layer in layers)) layers[layer] = null;
-        const base = { layer: layer };
-        const h = num(d, 39, 0);
-        if (h) base.height = Math.abs(h);
-        const z = num(d, 30, 0);
-        if (z) base.z = z;
-        if (d.type === "LINE") out.push(Object.assign(base, { type: "line", x1: num(d, 10, 0), y1: num(d, 20, 0), x2: num(d, 11, 0), y2: num(d, 21, 0) }));
-        else if (d.type === "CIRCLE") out.push(Object.assign(base, { type: "circle", cx: num(d, 10, 0), cy: num(d, 20, 0), r: num(d, 40, 1) }));
-        else if (d.type === "ARC") out.push(Object.assign(base, { type: "arc", cx: num(d, 10, 0), cy: num(d, 20, 0), r: num(d, 40, 1), a1: num(d, 50, 0), a2: num(d, 51, 360) }));
-        else if (d.type === "LWPOLYLINE") {
-          const pts = [];
-          let cur = null;
-          d.codes.forEach(function (c) {
-            if (c[0] === 10) { cur = [parseFloat(c[1]), 0, 0]; pts.push(cur); }
-            if (c[0] === 20 && cur) cur[1] = parseFloat(c[1]);
-            if (c[0] === 42 && cur) cur[2] = parseFloat(c[1]) || 0;
-          });
-          if (pts.length >= 2) out.push(Object.assign(base, { type: "polyline", pts: pts, closed: (parseInt(val(d, 70, "0"), 10) & 1) === 1 }));
-        } else if (d.type === "POLYLINE") {
-          const closed = (parseInt(val(d, 70, "0"), 10) & 1) === 1;
-          const pts = [];
-          while (i < pairs.length && pairs[i][1] === "VERTEX") {
-            const v = readEntity();
-            pts.push([num(v, 10, 0), num(v, 20, 0), num(v, 42, 0)]);
-          }
-          if (i < pairs.length && pairs[i][1] === "SEQEND") readEntity();
-          if (pts.length >= 2) out.push(Object.assign(base, { type: "polyline", pts: pts, closed: closed }));
-        } else if (d.type === "DIMENSION") {
-          // 치수 객체 → 이 앱의 치수 (가로·세로·정렬 / 지름 / 반지름)
-          const kind = parseInt(val(d, 70, "0"), 10) & 7;
-          const P = function (c) { return [num(d, c, 0), num(d, c + 10, 0)]; };
-          delete base.z; delete base.height;
-          if (kind === 0 || kind === 1) {
-            const a = P(13), q = P(10);
-            let b = P(14);
-            if (kind === 0) {
-              // 회전(가로·세로) 치수: 그 방향으로 잰 길이가 되도록 둘째 점을 맞춤
-              const an = (num(d, 50, 0) * Math.PI) / 180, ux = Math.cos(an), uy = Math.sin(an);
-              const t = (b[0] - a[0]) * ux + (b[1] - a[1]) * uy;
-              if (Math.abs(t) > 1e-9) b = [a[0] + ux * t, a[1] + uy * t];
-            }
-            const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
-            const off = ((q[0] - a[0]) * -dy + (q[1] - a[1]) * dx) / len;
-            out.push(Object.assign(base, { type: "dim", x1: a[0], y1: a[1], x2: b[0], y2: b[1], off: off }));
-          } else if (kind === 3) {
-            const a = P(10), b = P(15);
-            const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
-            out.push(Object.assign(base, { type: "dimdia", cx: cx, cy: cy, r: Math.hypot(b[0] - cx, b[1] - cy), ang: (Math.atan2(b[1] - cy, b[0] - cx) * 180) / Math.PI }));
-          } else if (kind === 4) {
-            const c = P(10), b = P(15);
-            out.push(Object.assign(base, { type: "dimrad", cx: c[0], cy: c[1], r: Math.hypot(b[0] - c[0], b[1] - c[1]), ang: (Math.atan2(b[1] - c[1], b[0] - c[0]) * 180) / Math.PI }));
-          } else skipped++;
-        } else if (d.type === "TEXT" || d.type === "MTEXT") {
-          const t = String(val(d, 1, "")).replace(/\\P/g, " ").replace(/\{|\}/g, "").replace(/\\[A-Za-z][^;]*;/g, "");
-          out.push(Object.assign(base, { type: "text", x: num(d, 10, 0), y: num(d, 20, 0), size: num(d, 40, 2.5), text: t }));
-        } else skipped++;
+        const d = readFull();
+        if (val(d, 67, "0") === "1") { paper++; continue; } // 종이 공간(배치)
+        conv(d, out);
         continue;
       }
       i++;
     }
-    return { entities: out, layers: layers, skipped: skipped };
+    return { entities: out, layers: layers, blocks: blocks, skipped: skipped, skippedTypes: skippedTypes, paper: paper, units: units };
   }
 
+  const DXF_UNITS = { 1: "인치", 2: "피트", 4: "mm", 5: "cm", 6: "m" };
   function importDxf(text) {
     const r = parseDxf(text);
     if (!r.entities.length) throw new Error("DXF에서 읽을 수 있는 도형이 없어요");
     CAD.checkpoint();
-    const LT = { CENTER: "center", CENTER2: "center", CENTERX2: "center", HIDDEN: "hidden", HIDDEN2: "hidden", DASHED: "hidden", PHANTOM: "phantom" };
+    const S2 = CAD.state;
+    const LT = { CENTER: "center", CENTER2: "center", CENTERX2: "center", HIDDEN: "hidden", HIDDEN2: "hidden", DASHED: "hidden", DASHED2: "hidden", PHANTOM: "phantom", DASHDOT: "center" };
     Object.keys(r.layers).forEach(function (name) {
       const info = r.layers[name] || {};
       const l = CAD.addLayer(name, info.color || undefined);
       if (LT[info.lt]) l.lt = LT[info.lt];
+      if (info.off) l.hidden = true;
     });
-    let n = 0;
-    r.entities.forEach(function (e) {
-      try { CAD.add(e, true); n++; } catch (err) {}
+    // 블록 정의 (기준점이 (0,0)이 되게)
+    const blocks = S2.doc.blocks || (S2.doc.blocks = {});
+    let bad = 0;
+    Object.keys(r.blocks).forEach(function (name) {
+      const b = r.blocks[name], ents = [];
+      b.ents.forEach(function (src) {
+        try {
+          const e = CAD.normalize(src);
+          if (b.base[0] || b.base[1]) CAD.move([e], -b.base[0], -b.base[1]);
+          ents.push(e);
+        } catch (err) { bad++; }
+      });
+      const old = blocks[name];
+      blocks[name] = { ents: ents, ver: ((old && old.ver) || 0) + 1 };
     });
-    return { count: n, skipped: r.skipped };
+    // 도형은 한 번에 넣고 마지막에 한 번만 다시 그림 (큰 도면도 빠르게)
+    let n = 0, approx = 0;
+    r.entities.forEach(function (src) {
+      try {
+        if (src._nonUniform) approx++;
+        const e = CAD.normalize(src);
+        e.id = S2.doc.nextId++;
+        S2.doc.entities.push(e);
+        n++;
+      } catch (err) { bad++; }
+    });
+    CAD.changed();
+    return { count: n, skipped: r.skipped + bad, skippedTypes: r.skippedTypes, blocks: Object.keys(r.blocks).length, paper: r.paper, units: DXF_UNITS[r.units] || "", approx: approx };
   }
 
   // ---------- AI에게 보여 줄 그림 ----------

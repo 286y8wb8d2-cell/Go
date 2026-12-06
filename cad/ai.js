@@ -65,6 +65,7 @@
     properties: {
       type: { type: "string", enum: ["line", "rect", "circle", "arc", "polyline", "text", "dim", "dimdia", "dimrad", "ellipse", "spline", "hatch", "leader", "dimang", "fcf", "rough"] },
       rx: NUM, ry: NUM, rot: { type: "number", description: "ellipse 회전 각도(도)" },
+      angle: { type: "number", description: "text 회전 각도(도, 반시계)" },
       loops: { type: "array", items: { type: "array", items: { type: "array", items: NUM } }, description: "hatch 경계: 첫째가 바깥, 나머지는 구멍" },
       pattern: { type: "string", enum: ["ansi31", "ansi37", "line", "solid"], description: "hatch 무늬" },
       hs: { type: "number", description: "hatch 빗금 간격(mm)" },
