@@ -465,6 +465,7 @@
     document.addEventListener("cad-changed", fillLayers);
     fillLayers();
     $("rb-layers").addEventListener("click", function () { openMenu(); });
+    document.querySelectorAll('[data-mb="menu"]').forEach(function (b) { b.addEventListener("click", function () { openMenu(); }); });
     // 명령 기록 (명령줄 위 3줄, 오토캐드처럼)
     const hist = $("cmd-history"), lines = [];
     function push(t) {

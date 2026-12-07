@@ -1,0 +1,81 @@
+// 도구 아이콘: 글자 기호 대신 같은 굵기의 선 그림(SVG, 24×24)으로 통일 — 무카 CAD·오토캐드처럼
+(function () {
+  const CAD = (window.CAD = window.CAD || {});
+  const P = {
+    select: "M5 3l13 8-6 1.5L9 19z",
+    line: "M4 20L20 4M4 20h0M20 4h0",
+    pline: "M3 19l5-9 5 6 4-10 4 4",
+    rect: "M4 6h16v12H4z",
+    circle: "M12 4a8 8 0 1 0 0.01 0zM12 12h0",
+    arc: "M4 18A9 9 0 0 1 20 18",
+    ellipse: "M3 12a9 5.5 0 1 0 18 0a9 5.5 0 1 0-18 0",
+    polygon: "M12 3l8 5v8l-8 5-8-5V8z",
+    spline: "M3 17c3-10 6-10 9-5s6 5 9-5",
+    hatch: "M4 4h16v16H4zM4 12l8-8M4 20L20 4M12 20l8-8",
+    text: "M5 5h14M12 5v14M9 19h6",
+    dim: "M4 6v12M20 6v12M4 12h16M4 12l3-2M4 12l3 2M20 12l-3-2M20 12l-3 2",
+    dimr: "M12 4a8 8 0 1 0 0.01 0zM6 18L18 6M18 6l-1 3M18 6l-3 1",
+    dimang: "M4 20L20 20M4 20L16 6M12 20a8 8 0 0 0-2.5-6",
+    leader: "M4 20l9-9h7M4 20l1-4M4 20l4-1",
+    fcf: "M3 8h18v8H3zM9 8v8M15 8v8M12 10v4M10 12h4",
+    rough: "M3 12l4 7 6-15h8",
+    block: "M4 4h16v16H4zM8 8h8v8H8z",
+    insert: "M4 4h11v11H4zM9 20h11V9M13 13l6 6M19 15v4h-4",
+    frame: "M3 4h18v16H3zM13 15h8M13 15v5M17 15v5",
+    move: "M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3",
+    copy: "M8 8h12v12H8zM4 16V4h12",
+    rotate: "M20 12a8 8 0 1 1-3-6.2M20 4v5h-5",
+    scale: "M4 20h7v-7H4zM11 13l9-9M14 4h6v6",
+    mirror: "M12 3v18M9 7L4 17h5zM15 7l5 10h-5z",
+    offset: "M4 18L14 4M10 20L20 6",
+    fillet: "M4 20V12a8 8 0 0 1 8-8h8",
+    join: "M3 15l6-6M15 9l6-6M9 9l6 0",
+    trim: "M6 4l12 16M6 20L18 4M4 12h5",
+    extend: "M3 12h12M15 12l-3-3M15 12l-3 3M20 4v16",
+    chamfer: "M4 20V10l6-6h10",
+    array: "M5 5h3v3H5zM10.5 5h3v3h-3zM16 5h3v3h-3zM5 16h3v3H5zM10.5 16h3v3h-3zM16 16h3v3h-3z",
+    stretch: "M4 4h8v16H4zM12 12h9M21 12l-3-3M21 12l-3 3",
+    brk: "M3 12h7M14 12h7M9 16l6-8",
+    explode: "M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3",
+    dist: "M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l2 2M13 6l2 2",
+    erase: "M6 6l12 12M18 6L6 18",
+    selall: "M4 4h4M10 4h4M16 4h4v4M20 10v4M20 16v4h-4M14 20h-4M8 20H4v-4M4 14v-4M4 8V4",
+    fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+    zoomPrev: "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3",
+    regen: "M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4",
+    keys: "M3 7h18v10H3zM6 10h1M9 10h1M12 10h1M15 10h1M18 10h0M7 14h10",
+    layers: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5",
+    undo: "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4",
+    redo: "M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h4",
+  };
+  function svg(d) {
+    return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>';
+  }
+  function keyOf(b) {
+    if (b.dataset.tool || b.dataset.tooldup) return b.dataset.tool || b.dataset.tooldup;
+    const a = b.dataset.act, c = b.dataset.cmd;
+    if (a === "erase" || a === "selall" || a === "fit" || a === "undo" || a === "redo") return a;
+    if (c === "Z P") return "zoomPrev";
+    if (c === "RE") return "regen";
+    if (c === "?") return "keys";
+    if (c === "U") return "undo";
+    if (c === "REDO") return "redo";
+    if (b.id === "rb-layers") return "layers";
+    return null;
+  }
+  function apply(root) {
+    (root || document).querySelectorAll(".toolbar.tools button, .ribbon button").forEach(function (b) {
+      const k = keyOf(b), d = k && P[k];
+      if (!d) return;
+      const ic = b.querySelector(".ic");
+      if (ic) ic.innerHTML = svg(d);
+      else if (b.classList.contains("rb-undo") || b.id === "rb-layers") {
+        const label = b.id === "rb-layers" ? " 층 관리" : "";
+        b.innerHTML = '<span class="ic">' + svg(d) + "</span>" + label;
+      }
+    });
+  }
+  CAD.icons = { paths: P, svg: svg, apply: apply };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { apply(); });
+  else apply();
+})();

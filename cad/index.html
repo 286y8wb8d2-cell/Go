@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-version="17">
+<html lang="ko" data-version="18">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="웹 CAD">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <!-- ?v=숫자: 파일을 고칠 때마다 올림 (휴대폰 캐시 때문) -->
-  <link rel="stylesheet" href="cad.css?v=17">
+  <link rel="stylesheet" href="cad.css?v=18">
 </head>
 <body>
 
@@ -22,6 +22,8 @@
     <section id="view-2d" class="view">
       <div class="toolbar tools ribbon">
         <div class="rb-tabs">
+          <button type="button" class="rb-undo" data-cmd="U" title="되돌리기 (Ctrl+Z)">↶</button>
+          <button type="button" class="rb-undo" data-cmd="REDO" title="다시 하기 (Ctrl+Y)">↷</button>
           <button type="button" data-rtab-btn="home" class="on">홈</button>
           <button type="button" data-rtab-btn="annot">주석</button>
           <button type="button" data-rtab-btn="insert">삽입</button>
@@ -64,8 +66,8 @@
         </div><div class="rb-title">주석</div></div>
         <div class="rb-panel rb-only" data-rtab="home"><div class="rb-btns">
           <label class="rb-layer">현재 층 <select id="rb-layer"></select></label>
-          <button type="button" id="rb-layers">▤ 층 관리</button>
-          <button type="button" class="rb-desk" data-act="selall"><span class="ic">⬚</span>모두 선택</button>
+          <button type="button" id="rb-layers"><span class="ic">▤</span> 층 관리</button>
+          <button type="button" class="rb-desk rb-wide" data-act="selall"><span class="ic">⬚</span> 모두 선택</button>
         </div><div class="rb-title">도면층</div></div>
         <div class="rb-panel" data-rtab="home"><div class="rb-btns">
           <button type="button" data-tool="dist"><span class="ic">📏</span>거리</button>
@@ -244,6 +246,17 @@
 
   <header class="top">
     <button type="button" id="btn-menu" class="icon" aria-label="파일 메뉴">☰</button>
+    <span class="mb-logo mb-desk">웹 CAD <small>v18</small></span>
+    <nav class="mb-items mb-desk">
+      <button type="button" data-file="new">새 도면</button>
+      <button type="button" data-file="open">열기</button>
+      <button type="button" data-file="json">저장</button>
+      <button type="button" data-file="dxf">DXF 저장</button>
+      <button type="button" data-file="pdf">PDF 출력</button>
+      <button type="button" data-mb="menu">내 도면·설정</button>
+      <button type="button" data-cmd="?">단축키</button>
+    </nav>
+    <span class="mb-grow mb-desk"></span>
     <div class="seg" role="tablist">
       <button type="button" data-view="2d" class="active">도면</button>
       <button type="button" data-view="3d">3D</button>
@@ -376,28 +389,29 @@
       좌표: <b>100,50</b> 절대 · <b>@100,0</b> 상대 · <b>@80&lt;30</b> 거리&lt;각도 · 숫자만 = 커서 방향으로 그 거리<br>
       손가락 둘로 확대·이동, 컴퓨터는 휠·오른쪽 끌기.</p>
       <div id="ad-slot" class="ad-slot" hidden></div>
-      <p class="hint ver">웹 CAD v17 · 데이터는 이 기기에만 저장돼요</p>
+      <p class="hint ver">웹 CAD v18 · 데이터는 이 기기에만 저장돼요</p>
       <input id="file-open" type="file" accept=".json,.dxf,.dwg,application/json" hidden>
     </div>
   </aside>
 
-  <script src="vendor/three.min.js?v=17"></script>
-  <script src="core.js?v=17"></script>
-  <script src="view2d.js?v=17"></script>
-  <script src="edit.js?v=17"></script>
-  <script src="shapes.js?v=17"></script>
-  <script src="blocks.js?v=17"></script>
-  <script src="acad.js?v=17"></script>
-  <script src="files.js?v=17"></script>
-  <script src="export.js?v=17"></script>
-  <script src="dwg.js?v=17"></script>
-  <script src="ads.js?v=17"></script>
-  <script src="view3d.js?v=17"></script>
-  <script src="model3d.js?v=17"></script>
-  <script src="step.js?v=17"></script>
-  <script src="sim.js?v=17"></script>
-  <script src="cfd3d.js?v=17"></script>
-  <script src="ai.js?v=17"></script>
-  <script src="app.js?v=17"></script>
+  <script src="vendor/three.min.js?v=18"></script>
+  <script src="core.js?v=18"></script>
+  <script src="view2d.js?v=18"></script>
+  <script src="edit.js?v=18"></script>
+  <script src="shapes.js?v=18"></script>
+  <script src="blocks.js?v=18"></script>
+  <script src="acad.js?v=18"></script>
+  <script src="files.js?v=18"></script>
+  <script src="export.js?v=18"></script>
+  <script src="dwg.js?v=18"></script>
+  <script src="ads.js?v=18"></script>
+  <script src="icons.js?v=18"></script>
+  <script src="view3d.js?v=18"></script>
+  <script src="model3d.js?v=18"></script>
+  <script src="step.js?v=18"></script>
+  <script src="sim.js?v=18"></script>
+  <script src="cfd3d.js?v=18"></script>
+  <script src="ai.js?v=18"></script>
+  <script src="app.js?v=18"></script>
 </body>
 </html>

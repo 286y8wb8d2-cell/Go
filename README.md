@@ -304,5 +304,6 @@ backup.js     데이터 백업 (내보내기/불러오기)
 - **v15:** 마우스 쓰는 넓은 화면에서 도구 줄이 넘치면 다음 줄로(잘림 없음), 휠로 도구 줄 옆으로 넘기기. 광고 자리(`cad/ads.js`, 파일 메뉴 맨 아래 한 곳) — ID를 채우기 전에는 아무것도 불러오지 않음.
 - **v16 상자로 고르기:** 마우스 왼쪽 끌기 = 선택 상자 (왼→오른 파란 상자: 다 들어간 도형, 오른→왼 초록 점선: 걸친 도형까지, Shift+끌기: 빼기). 화면 이동은 휠·오른쪽 끌기. 손가락 끌기는 그대로 화면 이동.
 - **v17 오토캐드식 화면(컴퓨터):** 위쪽 리본(홈·주석·삽입·보기 탭, 그리기·수정·주석·도면층·유틸리티 묶음), 마우스를 올리면 이름·단축키, 리본에서 현재 층 고르기, 명령줄 위 지난 기록 3줄, 아래 상태 막대(좌표·격자·스냅·직교·극좌표·점 잡기·선 굵기). 휴대폰 화면은 그대로.
-- 파일: `cad/core.js`(데이터·도형 계산) `view2d.js`(화면·도구·명령줄) `export.js`(PDF·DXF·SVG) `dwg.js`(DWG 열기) `view3d.js`(three.js·STL·OBJ) `edit.js`(편집 명령) `shapes.js`(새 도형) `blocks.js`(블록·도곽) `model3d.js`(회전체·불리언) `step.js`(STEP) `sim.js`(해석) `cfd3d.js`(3D 유체) `ai.js`(Claude) `app.js`(화면 연결)
+- **v18:** 컴퓨터 화면 맨 위 메뉴 막대(새 도면·열기·저장·DXF·PDF·내 도면·단축키 + 도면/3D/해석), 아이콘 리본(같은 굵기 선 아이콘 `cad/icons.js`, 휴대폰 도구에도 적용), 화면 끝까지 이어지는 십자 커서, 빈 곳 클릭→클릭 상자 고르기(커서 옆 '반대 구석 지정 또는 x y', 좌표 입력도 됨, Esc 취소).
+- 파일: `cad/core.js`(데이터·도형 계산) `view2d.js`(화면·도구·명령줄) `export.js`(PDF·DXF·SVG) `dwg.js`(DWG 열기) `icons.js`(아이콘) `ads.js`(광고 자리) `view3d.js`(three.js·STL·OBJ) `edit.js`(편집 명령) `shapes.js`(새 도형) `blocks.js`(블록·도곽) `model3d.js`(회전체·불리언) `step.js`(STEP) `sim.js`(해석) `cfd3d.js`(3D 유체) `ai.js`(Claude) `app.js`(화면 연결)
 - 고치면 `cad/index.html`의 `?v=N`과 `data-version`을 올림. 테스트는 `tests/run.cjs`의 `testCad`·`testCadV7`.

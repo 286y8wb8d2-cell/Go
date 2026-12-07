@@ -800,6 +800,23 @@ async function testCadDesktop(browser) {
   await drag(W2(20, 10), W2(-5, -5));
   check("CAD v16: 끌기(오른→왼) = 걸친 도형까지", (await page.evaluate(() => CAD.state.selection.size)) === 2);
   await page.evaluate(() => { CAD.state.selection.clear(); CAD.changed(); });
+  // 클릭 → 클릭: 빈 곳을 누르면 상자 시작, "반대 구석 지정", 다음 클릭에서 고름
+  await page.mouse.click(...W2(-5, 10));
+  await page.mouse.move(...W2(5, 0), { steps: 2 });
+  await page.mouse.move(...W2(20, -5), { steps: 3 });
+  const pend = await page.textContent("#cad-prompt");
+  await page.mouse.click(...W2(20, -5));
+  await page.waitForTimeout(100);
+  check("CAD v18: 클릭·클릭 상자 고르기 (반대 구석 지정)", /반대 구석/.test(pend) && (await page.evaluate(() => CAD.state.selection.size)) === 1, pend);
+  await page.evaluate(() => { CAD.state.selection.clear(); CAD.changed(); });
+  await page.mouse.click(...W2(-5, 10));
+  await page.fill("#cmd-input", "200,-5");
+  await page.press("#cmd-input", "Enter");
+  await page.waitForTimeout(100);
+  check("CAD v18: 반대 구석을 좌표로 입력", (await page.evaluate(() => CAD.state.selection.size)) === 2);
+  await page.evaluate(() => { CAD.state.selection.clear(); CAD.changed(); });
+  const mb = await page.evaluate(() => { const t = document.querySelector("body > .top"), m = document.querySelector("main"); return t.getBoundingClientRect().top < m.getBoundingClientRect().top && getComputedStyle(document.querySelector(".mb-items")).display !== "none"; });
+  check("CAD v18: 넓은 화면은 맨 위 메뉴 막대", mb);
   await page.click("#btn-menu");
   await page.waitForTimeout(200);
   const ad = await page.evaluate(() => ({ hidden: document.getElementById("ad-slot").hidden, ext: [...document.scripts].filter((x) => /daumcdn|googlesyndication/.test(x.src)).length }));

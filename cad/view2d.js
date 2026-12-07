@@ -20,7 +20,19 @@
   let cursor = null; // 화면상의 마지막 커서 (world 좌표 + 스냅 정보)
   let tool = null; // 지금 쓰는 도구 상태
   let gripDrag = null;
-  let boxRect = null; // 끌어서 고르는 상자 (화면 좌표 a, b) // 고른 도형의 점(그립)을 끄는 중: { e, g, preview }
+  let boxRect = null; // 끌어서 고르는 상자 (화면 좌표 a, b)
+  let boxPending = null; // 클릭으로 시작한 상자의 첫 구석 (화면 좌표) — 두 번째 클릭에서 끝
+  let mouseHover = false; // 마우스가 도면 위에 있음 (십자 커서)
+  const finePointer = window.matchMedia ? window.matchMedia("(pointer: fine)") : { matches: false };
+  function finishBox(b) {
+    const a = boxPending;
+    boxPending = null; boxRect = null;
+    const hits = boxSelect(a, b);
+    hits.forEach(function (id) { S.selection.add(id); });
+    setPrompt(tool ? tool.prompt : "");
+    CAD.changed();
+    if (hits.length && tool && tool.name === "select") message(hits.length + "개 골랐어요" + (S.selection.size !== hits.length ? " (모두 " + S.selection.size + "개)" : ""));
+  } // 고른 도형의 점(그립)을 끄는 중: { e, g, preview }
 
   // ---------- 좌표 바꾸기 ----------
   function toScreen(x, y) {
@@ -325,15 +337,44 @@
         } catch (err) {}
       });
     }
-    // 커서·스냅 표시
-    if (cursor && tool && (tool.name !== "select" || gripDrag)) {
-      const s = toScreen(cursor.x, cursor.y);
-      ctx.strokeStyle = "rgba(255,255,255,0.35)";
-      ctx.lineWidth = 1;
+    // 마우스: 화면 끝까지 이어지는 십자 커서 (오토캐드처럼), 고르는 중이면 가운데 작은 네모
+    const fullCross = mouseHover && finePointer.matches && cursor;
+    if (fullCross) {
+      const s0 = toScreen(cursor.x, cursor.y);
+      const sel = !tool || tool.name === "select" || tool.picking;
+      ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(s[0] - 18, s[1]); ctx.lineTo(s[0] + 18, s[1]);
-      ctx.moveTo(s[0], s[1] - 18); ctx.lineTo(s[0], s[1] + 18);
+      const px = Math.round(s0[0]) + 0.5, py = Math.round(s0[1]) + 0.5;
+      ctx.moveTo(0, py); ctx.lineTo(W, py); ctx.moveTo(px, 0); ctx.lineTo(px, H);
       ctx.stroke();
+      if (sel) { ctx.strokeRect(px - 5, py - 5, 10, 10); }
+    }
+    if (boxPending && cursor) {
+      // 커서 옆 안내: "반대 구석 지정 또는 [x] [y]"
+      const s = toScreen(cursor.x, cursor.y), label = "반대 구석 지정 또는", vx = CAD.fmt(cursor.x), vy = CAD.fmt(cursor.y);
+      ctx.font = "12px -apple-system, sans-serif";
+      const w1 = ctx.measureText(label).width + 12, w2 = Math.max(54, ctx.measureText(vx).width + 14), w3 = Math.max(54, ctx.measureText(vy).width + 14);
+      let x0 = s[0] + 20, y0 = s[1] + 20;
+      if (x0 + w1 + w2 + w3 + 8 > W) x0 = s[0] - 20 - (w1 + w2 + w3 + 8);
+      if (y0 + 22 > H) y0 = s[1] - 42;
+      ctx.fillStyle = "rgba(40,43,50,0.95)"; ctx.fillRect(x0, y0, w1, 22);
+      ctx.fillStyle = "#2a78d6"; ctx.fillRect(x0 + w1 + 4, y0, w2, 22);
+      ctx.fillStyle = "rgba(240,242,245,0.95)"; ctx.fillRect(x0 + w1 + w2 + 8, y0, w3, 22);
+      ctx.fillStyle = "#e8eaed"; ctx.fillText(label, x0 + 6, y0 + 15);
+      ctx.fillStyle = "#fff"; ctx.fillText(vx, x0 + w1 + 11, y0 + 15);
+      ctx.fillStyle = "#111"; ctx.fillText(vy, x0 + w1 + w2 + 15, y0 + 15);
+    }
+    // 커서·스냅 표시
+    if (cursor && tool && (tool.name !== "select" || gripDrag) && !tool.picking) {
+      const s = toScreen(cursor.x, cursor.y);
+      if (!fullCross) {
+        ctx.strokeStyle = "rgba(255,255,255,0.35)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(s[0] - 18, s[1]); ctx.lineTo(s[0] + 18, s[1]);
+        ctx.moveTo(s[0], s[1] - 18); ctx.lineTo(s[0], s[1] + 18);
+        ctx.stroke();
+      }
       if (cursor.snap) {
         ctx.strokeStyle = "#1baf7a"; ctx.lineWidth = 2;
         ctx.beginPath();
@@ -1020,6 +1061,7 @@
     if (tool.name !== "select") endTool();
   }
   function cancel() {
+    if (boxPending) { boxPending = null; boxRect = null; setPrompt(tool ? tool.prompt : ""); draw(); return; }
     if (tool && tool.name === "select") { S.selection.clear(); CAD.changed(); }
     endTool();
   }
@@ -1043,6 +1085,15 @@
     const s = String(raw).trim();
     if (!s) { repeatOrConfirm(); return; }
     const up = s.toUpperCase();
+    if (boxPending) {
+      const m = s.match(/^(@?)(-?[\d.]+)\s*,\s*(-?[\d.]+)$/);
+      if (m) {
+        const a0 = toWorld(boxPending[0], boxPending[1]);
+        const x = Number(m[2]) + (m[1] ? a0[0] : 0), y = Number(m[3]) + (m[1] ? a0[1] : 0);
+        finishBox(toScreen(x, y));
+        return;
+      }
+    }
     // 도구가 쓰는 글자(C=닫기 등)를 명령어보다 먼저
     if (tool && tool.name !== "select" && !tool.picking && TOOLS[tool.name].keyword && TOOLS[tool.name].keyword(tool, up)) { setPrompt(tool.prompt); draw(); return; }
     // 명령어
@@ -1145,7 +1196,12 @@
     const xy = localXY(ev);
     if (!pointers.has(ev.pointerId)) {
       // 마우스 움직임 (누르지 않음): 미리보기만
-      if (ev.pointerType === "mouse") { cursor = resolve(xy[0], xy[1]); updateCoords(); draw(); }
+      if (ev.pointerType === "mouse") {
+        mouseHover = true;
+        cursor = resolve(xy[0], xy[1]);
+        if (boxPending) boxRect = { a: boxPending, b: xy };
+        updateCoords(); draw();
+      }
       return;
     }
     pointers.set(ev.pointerId, xy);
@@ -1176,6 +1232,7 @@
     // 마우스 왼쪽으로 끌기 = 상자로 고르기 (오토캐드: → 창 안에 다 든 것, ← 걸친 것까지)
     if ((gesture.type === "box" || (gesture.type === "tap" && gesture.mouse && gesture.button === 0)) && !drawing && gesture.moved) {
       gesture.type = "box";
+      boxPending = null;
       gesture.last = xy;
       boxRect = { a: gesture.start, b: xy };
       draw();
@@ -1239,7 +1296,15 @@
       feedPoint([cursor.x, cursor.y], xy[0], xy[1]);
       if (ev.pointerType !== "mouse") { /* 손가락은 떼면 커서 유지 (미리보기용) */ }
     } else if (!g.moved) {
+      // 마우스: 빈 곳 클릭 = 상자 시작, 다음 클릭 = 반대 구석 (오토캐드와 같음)
+      if (boxPending) { finishBox(xy); return; }
       const e = pick(xy[0], xy[1]);
+      if (!e && g.mouse && g.button === 0) {
+        boxPending = xy; boxRect = { a: xy, b: xy };
+        setPrompt("반대 구석 지정 (좌표 입력 가능 · Esc 취소)");
+        draw();
+        return;
+      }
       if (e) {
         if (S.selection.has(e.id)) S.selection.delete(e.id); else S.selection.add(e.id);
       } else if (!tool || !tool.picking) S.selection.clear();
@@ -1316,7 +1381,7 @@
     canvas.addEventListener("pointermove", onMove);
     canvas.addEventListener("pointerup", onUp);
     canvas.addEventListener("pointercancel", function (ev) { pointers.delete(ev.pointerId); gesture = null; });
-    canvas.addEventListener("pointerleave", function (ev) { if (ev.pointerType === "mouse" && !pointers.size) { cursor = null; draw(); } });
+    canvas.addEventListener("pointerleave", function (ev) { if (ev.pointerType === "mouse" && !pointers.size) { cursor = null; mouseHover = false; draw(); } });
     canvas.addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
     canvas.addEventListener("wheel", function (ev) {
       ev.preventDefault();
