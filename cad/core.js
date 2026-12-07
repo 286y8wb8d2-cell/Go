@@ -211,7 +211,7 @@ window.CAD = window.CAD || {};
     return e.type === "text" || isDim(e) || Boolean(EXT[e.type] && EXT[e.type].anno);
   }
 
-  const LINETYPES = { continuous: "실선", center: "중심선", hidden: "숨은선", phantom: "가상선" };
+  const LINETYPES = { continuous: "실선", center: "중심선", hidden: "숨은선", dashed: "파선", phantom: "가상선", dot: "점선" };
   function layerLinetype(e) {
     const l = layerByName(e.layer);
     return (l && LINETYPES[l.lt] && l.lt) || "continuous";
@@ -232,9 +232,18 @@ window.CAD = window.CAD || {};
     const l = layerByName(e.layer);
     return l ? l.color : "#888888";
   }
+  // 켜기(hidden)·동결(frozen): 둘 다 안 보이고 계산에서도 빠짐 / 잠금(locked): 보이지만 고를 수 없음 / 플롯(noplot): 출력에서 빠짐
   function layerVisible(e) {
     const l = layerByName(e.layer);
-    return !l || !l.hidden;
+    return !l || (!l.hidden && !l.frozen);
+  }
+  function layerLocked(e) {
+    const l = layerByName(e.layer);
+    return Boolean(l && l.locked);
+  }
+  function layerPlots(e) {
+    const l = layerByName(e.layer);
+    return !l || !l.noplot;
   }
 
   // ---------- 도형 계산 ----------
@@ -908,6 +917,8 @@ window.CAD = window.CAD || {};
     layerColor: layerColor,
     entityLw: entityLw,
     layerVisible: layerVisible,
+    layerLocked: layerLocked,
+    layerPlots: layerPlots,
     isClosed: isClosed,
     outline: outline,
     arcSweep: arcSweep,

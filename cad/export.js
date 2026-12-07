@@ -24,7 +24,7 @@
   }
 
   function visible() {
-    return S.doc.entities.filter(CAD.layerVisible);
+    return S.doc.entities.filter(function (e) { return CAD.layerVisible(e) && CAD.layerPlots(e); }); // 플롯 끈 층은 출력에서 빼기
   }
 
   // 흰 종이에 안 보이는 밝은 색은 검정으로
@@ -186,7 +186,7 @@
   // 선·칠·글자를 PDF 명령으로 (P = 도면 좌표 → 종이 pt, s = 도면 1mm가 종이 몇 mm)
   function drawFlat(flat, P, s, PT, images) {
     let c = "";
-    const PDASH = { center: [8, 2, 1.5, 2], hidden: [3, 1.5], phantom: [8, 2, 1.5, 2, 1.5, 2] }; // 종이 mm (KS/ISO 128 비슷하게)
+    const PDASH = { center: [8, 2, 1.5, 2], hidden: [3, 1.5], dashed: [6, 2.5], phantom: [8, 2, 1.5, 2, 1.5, 2], dot: [0.3, 1.5] }; // 종이 mm (KS/ISO 128 비슷하게)
     flat.lines.forEach(function (l) {
       const d = PDASH[l.lt];
       c += (d ? "[" + d.map(function (v) { return (v * PT).toFixed(2); }).join(" ") + "] 0 d " : "[] 0 d ");
@@ -323,7 +323,7 @@
     const sw = (w / 600).toFixed(3);
     let out = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w.toFixed(3) + " " + h.toFixed(3) + '" width="' + w.toFixed(1) + 'mm" height="' + h.toFixed(1) + 'mm">\n<rect width="100%" height="100%" fill="#fff"/>\n';
     flat.lines.forEach(function (l) {
-      const d = { center: [12, 3, 2, 3], hidden: [4, 2], phantom: [12, 3, 2, 3, 2, 3] }[l.lt];
+      const d = { center: [12, 3, 2, 3], hidden: [4, 2], dashed: [8, 3], phantom: [12, 3, 2, 3, 2, 3], dot: [0.5, 2] }[l.lt];
       const dash = d ? ' stroke-dasharray="' + d.map(function (v) { return (v * w / 400).toFixed(3); }).join(" ") + '"' : "";
       out += '<poly' + (l.closed ? "gon" : "line") + ' points="' + l.pts.map(function (p) { return T(p[0], p[1]); }).join(" ") + '" fill="none" stroke="' + rgb(l.color) + '" stroke-width="' + (l.thin ? sw / 2 : sw) + '"' + dash + "/>\n";
     });
@@ -403,6 +403,8 @@
     center: ["CENTER", "Center ____ _ ____ _ ____", [31.75, -6.35, 6.35, -6.35]],
     hidden: ["HIDDEN", "Hidden __ __ __ __", [6.35, -3.175]],
     phantom: ["PHANTOM", "Phantom ____ _ _ ____", [31.75, -6.35, 6.35, -6.35, 6.35, -6.35]],
+    dashed: ["DASHED", "Dashed __ __ __ __", [12.7, -6.35]],
+    dot: ["DOT", "Dot . . . . . . .", [0, -6.35]],
   };
 
   // options.with3d: 3D 입체를 3DFACE(면)로 같이 넣음 → 오토캐드 3D 보기에서 그대로 보임
@@ -429,7 +431,7 @@
     g(9, "$EXTMAX"); g(10, ex[2]); g(20, ex[3]); g(30, 0);
     g(0, "ENDSEC");
     g(0, "SECTION"); g(2, "TABLES");
-    g(0, "TABLE"); g(2, "LTYPE"); g(70, 4);
+    g(0, "TABLE"); g(2, "LTYPE"); g(70, Object.keys(DXF_LTYPES).length);
     Object.keys(DXF_LTYPES).forEach(function (k) {
       const t = DXF_LTYPES[k];
       g(0, "LTYPE"); g(2, t[0]); g(70, 0); g(3, t[1]); g(72, 65); g(73, t[2].length);
@@ -440,8 +442,9 @@
     g(0, "TABLE"); g(2, "LAYER"); g(70, S.doc.layers.length);
     S.doc.layers.forEach(function (l) {
       const lt = DXF_LTYPES[l.lt] || DXF_LTYPES.continuous;
-      g(0, "LAYER"); g(2, l.name); g(70, 0); g(62, l.hidden ? -toAci(l.color) : toAci(l.color)); g(6, lt[0]);
+      g(0, "LAYER"); g(2, l.name); g(70, (l.frozen ? 1 : 0) | (l.locked ? 4 : 0)); g(62, l.hidden ? -toAci(l.color) : toAci(l.color)); g(6, lt[0]);
       if (l.lw) g(370, dxfLw(l.lw));
+      if (l.noplot) g(290, 0);
     });
     g(0, "ENDTAB");
     g(0, "TABLE"); g(2, "STYLE"); g(70, 1);
@@ -997,6 +1000,7 @@
         layers[name] = {
           color: ltc !== null ? "#" + (parseInt(ltc, 10) & 0xffffff).toString(16).padStart(6, "0") : lc === 7 ? null : aciHex(lc),
           lt: String(val(d, 6, "CONTINUOUS")).toUpperCase(), off: parseInt(val(d, 62, "7"), 10) < 0, lw: llw > 0 ? llw / 100 : 0,
+          frozen: Boolean(parseInt(val(d, 70, "0"), 10) & 1), locked: Boolean(parseInt(val(d, 70, "0"), 10) & 4), noplot: val(d, 290, "1") === "0",
         };
         continue;
       }
@@ -1028,13 +1032,16 @@
     if (!r.entities.length && !r.paperEntities.length) throw new Error("DXF에서 읽을 수 있는 도형이 없어요");
     CAD.checkpoint();
     const S2 = CAD.state;
-    const LT = { CENTER: "center", CENTER2: "center", CENTERX2: "center", HIDDEN: "hidden", HIDDEN2: "hidden", DASHED: "hidden", DASHED2: "hidden", PHANTOM: "phantom", DASHDOT: "center" };
+    const LT = { CENTER: "center", CENTER2: "center", CENTERX2: "center", HIDDEN: "hidden", HIDDEN2: "hidden", DASHED: "dashed", DASHED2: "dashed", DASHEDX2: "dashed", PHANTOM: "phantom", PHANTOM2: "phantom", DASHDOT: "center", DOT: "dot", DOT2: "dot", DOTX2: "dot" };
     Object.keys(r.layers).forEach(function (name) {
       const info = r.layers[name] || {};
       const l = CAD.addLayer(name, info.color || undefined);
       if (LT[info.lt]) l.lt = LT[info.lt];
       if (info.off) l.hidden = true;
       if (info.lw) l.lw = info.lw;
+      if (info.frozen) l.frozen = true;
+      if (info.locked) l.locked = true;
+      if (info.noplot) l.noplot = true;
     });
     // 배치(종이 공간) 도형: 표제란 등. 모형과 섞이지 않게 "배치" 층에 숨겨 둠 (층 창에서 켜면 보임)
     if (r.paperEntities.length) {

@@ -116,13 +116,16 @@
     (o.entities || S.doc.entities).forEach(function (e) {
       if (!CAD.layerVisible(e)) return;
       const color = o.mono ? "#000" : CAD.layerColor(e);
+      const lk = !o.mono && CAD.layerLocked(e);
+      if (lk) c.globalAlpha = 0.45; // 잠긴 층은 흐리게 (오토캐드처럼)
       drawEntity(c, e, tS, v.scale, color, sel.has(e.id), o);
+      if (lk) c.globalAlpha = 1;
     });
     c.restore();
   }
 
   // 선 종류 → 화면 점선 모양 (픽셀)
-  const DASH = { continuous: [], center: [16, 4, 3, 4], hidden: [6, 4], phantom: [16, 4, 3, 4, 3, 4] };
+  const DASH = { continuous: [], center: [16, 4, 3, 4], hidden: [6, 4], dashed: [12, 5], phantom: [16, 4, 3, 4, 3, 4], dot: [1.5, 4] };
   CAD.DASH = DASH;
 
   function drawEntity(c, e, tS, scale, color, selected, o) {
@@ -513,7 +516,7 @@
     let best = null, bd = tol;
     for (let i = S.doc.entities.length - 1; i >= 0; i--) {
       const e = S.doc.entities[i];
-      if (!CAD.layerVisible(e)) continue;
+      if (!CAD.layerVisible(e) || CAD.layerLocked(e)) continue; // 잠긴 층은 고를 수 없음
       let d = CAD.distance(e, w[0], w[1]);
       // 속이 칠해진 도형(높이·해석 값 있음)은 안쪽을 눌러도 잡히지만, 선 가까이 누른 다른 도형이 우선
       if (d > tol && CAD.isClosed(e) && CAD.pointInside(e, w[0], w[1]) && CAD.isPhysical(e)) d = tol * 0.99;
@@ -1325,7 +1328,7 @@
     };
     const out = [];
     S.doc.entities.forEach(function (e) {
-      if (!CAD.layerVisible(e)) return;
+      if (!CAD.layerVisible(e) || CAD.layerLocked(e)) return;
       let bb;
       try { bb = CAD.bbox(e); } catch (err) { return; }
       if (!bb || !isFinite(bb[0])) return;

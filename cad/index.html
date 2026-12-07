@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-version="18">
+<html lang="ko" data-version="19">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="웹 CAD">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <!-- ?v=숫자: 파일을 고칠 때마다 올림 (휴대폰 캐시 때문) -->
-  <link rel="stylesheet" href="cad.css?v=18">
+  <link rel="stylesheet" href="cad.css?v=19">
 </head>
 <body>
 
@@ -246,7 +246,7 @@
 
   <header class="top">
     <button type="button" id="btn-menu" class="icon" aria-label="파일 메뉴">☰</button>
-    <span class="mb-logo mb-desk">웹 CAD <small>v18</small></span>
+    <span class="mb-logo mb-desk">웹 CAD <small>v19</small></span>
     <nav class="mb-items mb-desk">
       <button type="button" data-file="new">새 도면</button>
       <button type="button" data-file="open">열기</button>
@@ -366,6 +366,7 @@
       </details>
 
       <h3>층 (레이어)</h3>
+      <button type="button" id="layer-mgr-open" class="wide-ghost">▤ 도면층 특성 관리자 (LA) — 켜기·동결·잠금·플롯·선종류·선가중치</button>
       <div id="layers"></div>
       <form id="layer-form" class="row3"><input id="layer-name" placeholder="새 층 이름"><input id="layer-color" type="color" value="#2a78d6"><button type="submit">추가</button></form>
       <button type="button" id="layer-preset" class="ghost wide-ghost">기계 도면 기본 층 만들기 (외형선·중심선·숨은선·치수·글자)</button>
@@ -389,29 +390,30 @@
       좌표: <b>100,50</b> 절대 · <b>@100,0</b> 상대 · <b>@80&lt;30</b> 거리&lt;각도 · 숫자만 = 커서 방향으로 그 거리<br>
       손가락 둘로 확대·이동, 컴퓨터는 휠·오른쪽 끌기.</p>
       <div id="ad-slot" class="ad-slot" hidden></div>
-      <p class="hint ver">웹 CAD v18 · 데이터는 이 기기에만 저장돼요</p>
+      <p class="hint ver">웹 CAD v19 · 데이터는 이 기기에만 저장돼요</p>
       <input id="file-open" type="file" accept=".json,.dxf,.dwg,application/json" hidden>
     </div>
   </aside>
 
-  <script src="vendor/three.min.js?v=18"></script>
-  <script src="core.js?v=18"></script>
-  <script src="view2d.js?v=18"></script>
-  <script src="edit.js?v=18"></script>
-  <script src="shapes.js?v=18"></script>
-  <script src="blocks.js?v=18"></script>
-  <script src="acad.js?v=18"></script>
-  <script src="files.js?v=18"></script>
-  <script src="export.js?v=18"></script>
-  <script src="dwg.js?v=18"></script>
-  <script src="ads.js?v=18"></script>
-  <script src="icons.js?v=18"></script>
-  <script src="view3d.js?v=18"></script>
-  <script src="model3d.js?v=18"></script>
-  <script src="step.js?v=18"></script>
-  <script src="sim.js?v=18"></script>
-  <script src="cfd3d.js?v=18"></script>
-  <script src="ai.js?v=18"></script>
-  <script src="app.js?v=18"></script>
+  <script src="vendor/three.min.js?v=19"></script>
+  <script src="core.js?v=19"></script>
+  <script src="view2d.js?v=19"></script>
+  <script src="edit.js?v=19"></script>
+  <script src="shapes.js?v=19"></script>
+  <script src="blocks.js?v=19"></script>
+  <script src="acad.js?v=19"></script>
+  <script src="files.js?v=19"></script>
+  <script src="export.js?v=19"></script>
+  <script src="dwg.js?v=19"></script>
+  <script src="ads.js?v=19"></script>
+  <script src="icons.js?v=19"></script>
+  <script src="layers.js?v=19"></script>
+  <script src="view3d.js?v=19"></script>
+  <script src="model3d.js?v=19"></script>
+  <script src="step.js?v=19"></script>
+  <script src="sim.js?v=19"></script>
+  <script src="cfd3d.js?v=19"></script>
+  <script src="ai.js?v=19"></script>
+  <script src="app.js?v=19"></script>
 </body>
 </html>

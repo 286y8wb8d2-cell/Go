@@ -911,9 +911,53 @@ async function testCadDwg(browser) {
   await page.context().close();
 }
 
+async function testCadLayers(browser) {
+  const page = await newPage(browser, { viewport: { width: 1400, height: 900 } });
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  await page.evaluate(() => { CAD.replaceDoc(CAD.newDoc()); CAD.presetLayers(); CAD.add({ type: "line", x1: 0, y1: 0, x2: 50, y2: 0, layer: "외형선" }); CAD.add({ type: "line", x1: 0, y1: 10, x2: 50, y2: 10, layer: "중심선" }); });
+  await page.fill("#cmd-input", "LA");
+  await page.press("#cmd-input", "Enter");
+  await page.waitForTimeout(200);
+  const rows = await page.locator("#layer-mgr tbody tr").count();
+  check("CAD v19: LA = 도면층 특성 관리자", (await page.isVisible("#layer-mgr")) && rows === 7, String(rows));
+  // 중심선 층(3번째 줄): 잠금 · 플롯 끄기 · 이름 바꾸기 · 선가중치
+  const row = page.locator('#layer-mgr tr[data-i="2"]');
+  await row.locator('[data-lm="lck"]').click();
+  await row.locator('[data-lm="plt"]').click();
+  await row.locator('[data-f="lw"]').selectOption("0.35");
+  await row.locator('[data-f="name"]').fill("CL");
+  await row.locator('[data-f="name"]').press("Tab");
+  const st = await page.evaluate(() => {
+    const l = CAD.layerByName("CL"), e = CAD.state.doc.entities[1];
+    return { locked: l && l.locked, noplot: l && l.noplot, lw: l && l.lw, entLayer: e.layer, plotted: CAD.state.doc.entities.filter(CAD.layerPlots).length };
+  });
+  check("CAD v19: 잠금·플롯·선가중치·이름 바꾸기", st.locked && st.noplot && st.lw === 0.35 && st.entLayer === "CL" && st.plotted === 1, JSON.stringify(st));
+  await page.click('#layer-mgr [data-lm="close"]');
+  // 잠긴 층은 클릭해도 안 골라짐
+  await page.evaluate(() => { CAD.view.cx = 25; CAD.view.cy = 5; CAD.view.scale = 8; CAD.changed(); });
+  const cb = await page.locator("#cad-canvas").boundingBox();
+  await page.mouse.click(cb.x + cb.width / 2, cb.y + cb.height / 2 - 5 * 8);
+  await page.waitForTimeout(100);
+  check("CAD v19: 잠긴 층 도형은 고를 수 없음", (await page.evaluate(() => CAD.state.selection.size)) === 0);
+  await page.keyboard.press("Escape");
+  // 동결 = 안 보임, DXF로 저장·열기해도 동결·잠금·플롯 유지
+  const rt = await page.evaluate(() => {
+    CAD.layerByName("숨은선").frozen = true;
+    const vis = CAD.layerVisible({ layer: "숨은선" });
+    const d = CAD.makeDxf({});
+    CAD.replaceDoc(CAD.newDoc()); CAD.importDxf(d);
+    const a = CAD.layerByName("CL"), b = CAD.layerByName("숨은선");
+    return { vis, locked: a && a.locked, noplot: a && a.noplot, frozen: b && b.frozen, lt: CAD.layerByName("숨은선").lt };
+  });
+  check("CAD v19: 동결은 안 보임 · DXF로 저장해도 유지", rt.vis === false && rt.locked && rt.noplot && rt.frozen && rt.lt === "hidden", JSON.stringify(rt));
+  check("CAD v19: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
+  await page.context().close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

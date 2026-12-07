@@ -261,3 +261,27 @@ body.ai-open main { margin-bottom: 58dvh; }
 .toolbar.tools .ic svg { display: block; margin: 0 auto; }
 .toolbar.tools .ic { display: flex; align-items: center; justify-content: center; }
 .ribbon .rb-tabs .rb-undo .ic { display: flex; }
+/* v19: 도면층 특성 관리자 */
+.lm-back { position: fixed; inset: 0; z-index: 70; background: #0007; display: flex; align-items: center; justify-content: center; padding: 10px; }
+.lm { background: #23262d; border: 1px solid var(--line); border-radius: 10px; width: min(1180px, 100%); max-height: 92dvh; display: flex; flex-direction: column; box-shadow: 0 12px 40px #000a; }
+.lm-head { display: flex; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.lm-head .grow, .lm-tools .grow { flex: 1; }
+.lm-tools { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 8px 12px; }
+.lm-tools button { background: none; border: none; padding: 6px 10px; font-size: 13px; color: var(--text, #e8eaed); border-radius: 6px; }
+.lm-tools button:hover { background: #ffffff12; }
+.lm-info { font-size: 12px; color: var(--sub); }
+.lm-scroll { overflow: auto; margin: 0 12px; border: 1px solid var(--line); border-radius: 6px; }
+.lm-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.lm-table th { position: sticky; top: 0; background: #2a2d35; color: var(--sub); font-weight: 500; font-size: 12px; text-align: left; padding: 6px; white-space: nowrap; }
+.lm-table td { padding: 3px 6px; border-top: 1px solid #ffffff0d; white-space: nowrap; }
+.lm-table tr.sel td { background: #2a78d61f; }
+.lm-table input, .lm-table select { height: 26px; padding: 2px 6px; font-size: 12px; }
+.lm-name { width: 130px; } .lm-desc { width: 150px; }
+.lm-cur { color: #1baf7a; font-weight: 700; text-align: center; width: 34px; cursor: pointer; }
+.lm-ic { background: none; border: none; padding: 2px 4px; font-size: 15px; opacity: 0.45; filter: grayscale(1); }
+.lm-ic.on { opacity: 1; filter: none; }
+.lm-color label { display: flex; align-items: center; gap: 5px; }
+.lm-color .sw { width: 12px; height: 12px; border: 1px solid #fff6; flex: none; }
+.lm-color select { width: 96px; }
+.lm-n { text-align: right; color: var(--sub); font-family: ui-monospace, Menlo, monospace; }
+.lm-hint { font-size: 11px; color: var(--sub); padding: 8px 14px 12px; margin: 0; }

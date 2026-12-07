@@ -234,7 +234,7 @@
     T[name] = { label: label, alias: alias, noRepeat: true, start: function () { setTimeout(function () { V.endTool(); fn(); }); return { name: name, prompt: "" }; } };
   }
   const click = function (id) { return function () { const b = document.getElementById(id); if (b) b.click(); }; };
-  opener("layer", "층", ["LA", "LAYER"], click("btn-menu"));
+  opener("layer", "도면층 특성 관리자", ["LA", "LAYER"], function () { CAD.showLayerManager(); });
   opener("osnap", "점 잡기 설정", ["OS", "OSNAP", "SE", "DS", "DSETTINGS"], click("btn-snaps"));
   opener("props", "속성 창", ["PR", "PROPERTIES", "CH", "MO", "PROPS"], click("props-toggle"));
   opener("lwt", "선 굵기 보기", ["LWT", "LWDISPLAY", "LW", "LWEIGHT"], function () { CAD.toggleOpt("lwt", true); });

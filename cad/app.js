@@ -163,12 +163,14 @@
   });
 
   // 기계 도면에서 흔히 쓰는 층 (KS/ISO 관례: 외형선 굵은 실선, 중심선 일점쇄선, 숨은선 파선)
-  const PRESET_LAYERS = [["외형선", "#cfcfcf", "continuous"], ["중심선", "#e34948", "center"], ["숨은선", "#eda100", "hidden"], ["치수", "#1baf7a", "continuous"], ["글자", "#2a78d6", "continuous"], ["가상선", "#e87ba4", "phantom"]];
+  // [이름, 색, 선종류, 선가중치 mm, 설명]
+  const PRESET_LAYERS = [["외형선", "#ffffff", "continuous", 0.5, "보이는 윤곽"], ["중심선", "#ff0000", "center", 0.18, "대칭축·원 중심"], ["숨은선", "#ffff00", "hidden", 0.25, "보이지 않는 윤곽"], ["치수", "#00ffff", "continuous", 0.18, "치수·지시선"], ["글자", "#00ff00", "continuous", 0.18, "제목·주기"], ["가상선", "#ff00ff", "phantom", 0.18, "움직이는 위치·인접 부품"]];
   function presetLayers() {
     CAD.checkpoint();
     PRESET_LAYERS.forEach(function (p) {
       const l = CAD.addLayer(p[0], p[1]);
       if (p[2] !== "continuous") l.lt = p[2];
+      l.lw = p[3]; l.desc = p[4];
     });
     S.doc.current = "외형선";
     CAD.changed();
@@ -464,7 +466,7 @@
     if (sel) sel.addEventListener("change", function () { S.doc.current = sel.value; CAD.changed(); CAD.message("현재 층: " + sel.value); });
     document.addEventListener("cad-changed", fillLayers);
     fillLayers();
-    $("rb-layers").addEventListener("click", function () { openMenu(); });
+    $("rb-layers").addEventListener("click", function () { CAD.showLayerManager(); });
     document.querySelectorAll('[data-mb="menu"]').forEach(function (b) { b.addEventListener("click", function () { openMenu(); }); });
     // 명령 기록 (명령줄 위 3줄, 오토캐드처럼)
     const hist = $("cmd-history"), lines = [];
@@ -602,6 +604,8 @@
       i.addEventListener("change", function () { S.doc.meta = S.doc.meta || {}; S.doc.meta[i.dataset.meta] = i.value.trim(); CAD.changed(); });
     });
     $("layer-preset").addEventListener("click", presetLayers);
+    CAD.presetLayers = presetLayers;
+    $("layer-mgr-open").addEventListener("click", function () { closeSheets(); CAD.showLayerManager(); });
     document.querySelectorAll("[data-empty]").forEach(function (b) {
       b.addEventListener("click", function () {
         const a = b.dataset.empty;
