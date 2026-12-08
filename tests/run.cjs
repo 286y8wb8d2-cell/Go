@@ -1129,9 +1129,39 @@ async function testCadTextTable(browser) {
   await page.close();
 }
 
+async function testCadExtra(browser) {
+  const page = await newPage(browser, { viewport: { width: 1400, height: 900 } });
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  await page.evaluate(() => { CAD.replaceDoc(CAD.newDoc()); CAD.add({ type: "line", x1: 0, y1: 0, x2: 100, y2: 0 }); CAD.add({ type: "circle", cx: 50, cy: 50, r: 20 }); CAD.view.cx = 50; CAD.view.cy = 30; CAD.view.scale = 5; CAD.changed(); });
+  const run = async (v) => { await page.fill("#cmd-input", v); await page.press("#cmd-input", "Enter"); };
+  const cb = await page.locator("#cad-canvas").boundingBox();
+  const click = async (x, y) => { const p = await page.evaluate(([x, y]) => CAD.toScreen(x, y), [x, y]); await page.mouse.click(cb.x + p[0], cb.y + p[1]); };
+  await run("DIV"); await click(30, 0); await run("4");
+  await run("ME"); await click(70, 50); await run("31.4");
+  await run("XL"); await run("H"); await run("0,80"); await page.keyboard.press("Escape");
+  await run("RAY"); await run("0,0"); await run("10,10"); await page.keyboard.press("Escape");
+  await run("LEN"); await run("10"); await click(95, 0); await page.keyboard.press("Escape");
+  const r = await page.evaluate(() => {
+    const es = CAD.state.doc.entities, xs = es.filter((e) => e.type === "point").map((e) => Math.round(e.x)).slice(0, 3);
+    const dxf = CAD.makeDxf(), ex = CAD.extents(es);
+    CAD.replaceDoc(CAD.newDoc()); CAD.importDxf(dxf);
+    const back = CAD.state.doc.entities.reduce((a, e) => (a[e.type] = (a[e.type] || 0) + 1, a), {});
+    return { xs, n: es.filter((e) => e.type === "point").length, lineEnd: es[0].x2, ex: Math.round(ex[2] - ex[0]), back };
+  });
+  // 4등분 점 25·50·75 + 원 둘레 31.4 간격 4개 · 무한선은 전체 보기 크기에 안 들어감 · DXF POINT/XLINE/RAY 왕복
+  check("CAD v26: 등분·길이 등분·무한선·광선·길이 바꾸기 (+DXF)", JSON.stringify(r.xs) === "[25,50,75]" && r.n === 7 && r.lineEnd === 110 && r.ex === 110 && r.back.point === 7 && r.back.xline === 2, JSON.stringify(r));
+  // 정렬: 선을 (0,0)-(10,0) → (100,100)-(100,120) 에 맞춤 (S = 크기도)
+  const al = await page.evaluate(() => { CAD.replaceDoc(CAD.newDoc()); CAD.add({ type: "line", x1: 0, y1: 0, x2: 10, y2: 0 }); CAD.state.selection.add(CAD.state.doc.entities[0].id); return true; });
+  for (const v of ["AL", "S", "0,0", "100,100", "10,0", "100,120"]) await run(v);
+  const ln = await page.evaluate(() => { const e = CAD.state.doc.entities[0]; return [e.x1, e.y1, e.x2, e.y2].map((v) => Math.round(v * 1000) / 1000); });
+  check("CAD v26: 정렬 AL (옮기기·돌리기·크기)", al && JSON.stringify(ln) === "[100,100,100,120]", JSON.stringify(ln));
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testCadExtra, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

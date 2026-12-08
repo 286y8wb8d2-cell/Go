@@ -586,6 +586,8 @@
           g(41, e.s); g(42, e.s * (e.mx < 0 ? -1 : 1)); g(43, e.s); if (e.rot) g(50, e.rot);
           break;
         }
+        case "point": head("POINT"); g(10, e.x); g(20, e.y); g(30, z); break;
+        case "xline": head(e.ray ? "RAY" : "XLINE"); g(10, e.x); g(20, e.y); g(30, z); g(11, e.ux); g(21, e.uy); g(31, 0); break;
         default: {
           // 새 도형: 선 → LINE/POLYLINE, 칠 → SOLID, 글자 → TEXT
           const P = CAD.prims && CAD.prims(e, { noFill: true });
@@ -785,6 +787,12 @@
       const t = d.type;
       if (t === "LINE") sink.push(Object.assign(base, { type: "line", x1: num(d, 10, 0), y1: num(d, 20, 0), x2: num(d, 11, 0), y2: num(d, 21, 0) }));
       else if (t === "CIRCLE") sink.push(Object.assign(base, { type: "circle", cx: X(num(d, 10, 0)), cy: num(d, 20, 0), r: num(d, 40, 1) }));
+      else if (t === "POINT") { delete base.height; sink.push(Object.assign(base, { type: "point", x: num(d, 10, 0), y: num(d, 20, 0) })); }
+      else if (t === "XLINE" || t === "RAY") {
+        delete base.height; delete base.z;
+        const ux = num(d, 11, 1), uy = num(d, 21, 0);
+        if (Math.hypot(ux, uy) > 1e-12) sink.push(Object.assign(base, { type: "xline", x: num(d, 10, 0), y: num(d, 20, 0), ux: ux, uy: uy, ray: t === "RAY" }));
+      }
       else if (t === "ARC") {
         let a1 = num(d, 50, 0), a2 = num(d, 51, 360);
         if (fl) { const s = a1; a1 = 180 - a2; a2 = 180 - s; }
@@ -967,7 +975,7 @@
           sink.push(Object.assign({}, base, { type: "insert", name: name, x: x + dx * Math.cos(r0) - dy * Math.sin(r0), y: num(d, 20, 0) + dx * Math.sin(r0) + dy * Math.cos(r0), s: s || 1, rot: rot, mx: mx, _nonUniform: Math.abs(sx - sy) > 1e-9 }));
         }
         (d.attribs || []).forEach(function (a) { conv(a, sink); });
-      } else if (t === "ATTDEF" || t === "POINT" || t === "VIEWPORT" || t === "ACAD_PROXY_ENTITY") { if (t !== "ATTDEF" && t !== "VIEWPORT") skip(t); }
+      } else if (t === "ATTDEF" || t === "VIEWPORT" || t === "ACAD_PROXY_ENTITY") { if (t !== "ATTDEF" && t !== "VIEWPORT") skip(t); }
       else skip(t);
     }
 
