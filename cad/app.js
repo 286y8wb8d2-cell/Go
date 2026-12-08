@@ -689,3 +689,17 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 })();
+
+// 3D 화면의 "2D 도면 만들기": 도면 화면으로 가서 자동 위치에 정면·평면·우측면·등각도
+(function () {
+  const b = document.getElementById("v3-drawing");
+  if (!b) return;
+  b.addEventListener("click", function () {
+    try {
+      const r = CAD.makeViews({});
+      CAD.showView("2d");
+      CAD.zoomExtents();
+      CAD.message(r.views.join("·") + "를 만들었어요 (선 " + r.count + "개). 축척·숨은선은 명령 VB로 바꿀 수 있어요");
+    } catch (err) { CAD.message(err.message); alert(err.message); }
+  });
+})();

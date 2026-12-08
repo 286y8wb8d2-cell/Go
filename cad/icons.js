@@ -22,6 +22,7 @@
     block: "M4 4h16v16H4zM8 8h8v8H8z",
     insert: "M4 4h11v11H4zM9 20h11V9M13 13l6 6M19 15v4h-4",
     frame: "M3 4h18v16H3zM13 15h8M13 15v5M17 15v5",
+    viewbase: "M3 13h8v8H3zM3 3h8v7H3zM14 13h7v8h-7zM14 3l4-1 3 2v5l-4 1-3-2z",
     move: "M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3",
     copy: "M8 8h12v12H8zM4 16V4h12",
     rotate: "M20 12a8 8 0 1 1-3-6.2M20 4v5h-5",

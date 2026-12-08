@@ -955,9 +955,31 @@ async function testCadLayers(browser) {
   await page.context().close();
 }
 
+async function testCadDrawings(browser) {
+  const page = await newPage(browser, { viewport: { width: 1400, height: 900 } });
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  await page.evaluate(() => { CAD.replaceDoc(CAD.newDoc()); CAD.add({ type: "rect", x: 0, y: 0, w: 100, h: 60, height: 20 }); CAD.add({ type: "circle", cx: 50, cy: 30, r: 10 }); });
+  const fv = await page.evaluate(() => { const f = CAD.projectView("front", {}); return { vis: f.vis.length, hid: f.hid.length }; });
+  check("CAD v20: 정면도 = 외곽 4선 + 구멍 숨은선 2개", fv.vis === 4 && fv.hid === 2, JSON.stringify(fv));
+  await page.fill("#cmd-input", "VB");
+  await page.press("#cmd-input", "Enter");
+  await page.fill("#cmd-input", "1:2");
+  await page.press("#cmd-input", "Enter");
+  await page.press("#cmd-input", "Enter");
+  await page.waitForTimeout(200);
+  const st = await page.evaluate(() => {
+    const es = CAD.state.doc.entities, by = (l) => es.filter((e) => e.layer === l);
+    const circ = by("외형선").filter((e) => e.type === "circle");
+    return { hid: by("숨은선").length, texts: by("글자").map((e) => e.text), r: circ.length ? circ[0].r : 0, lt: CAD.layerByName("숨은선").lt };
+  });
+  check("CAD v20: VB 명령 → 3각법 도면 (축척 1:2, 원·숨은선 층)", st.hid >= 4 && st.texts.length === 4 && st.texts[0].indexOf("1:2") > 0 && Math.abs(st.r - 5) < 0.1 && st.lt === "hidden", JSON.stringify(st));
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {
