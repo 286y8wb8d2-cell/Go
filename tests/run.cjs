@@ -1005,9 +1005,48 @@ async function testCadParts(browser) {
   await page.close();
 }
 
+async function testCadDetail(browser) {
+  const page = await newPage(browser, { viewport: { width: 1400, height: 900 } });
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  await page.evaluate(() => { CAD.replaceDoc(CAD.newDoc()); CAD.add({ type: "line", x1: 0, y1: 0, x2: 100, y2: 0 }); CAD.add({ type: "circle", cx: 50, cy: 0, r: 3 }); CAD.add({ type: "circle", cx: 50, cy: 10, r: 6 }); });
+  for (const v of ["DETAIL", "50,0", "8", "5", "50,-100"]) { await page.fill("#cmd-input", v); await page.press("#cmd-input", "Enter"); }
+  await page.waitForTimeout(150);
+  const st = await page.evaluate(() => {
+    const es = CAD.state.doc.entities.slice(3);
+    const ln = es.find((e) => e.type === "line"), circ = es.filter((e) => e.type === "circle").map((e) => e.r).sort((a, b) => a - b), arc = es.find((e) => e.type === "arc");
+    return { len: ln ? Math.hypot(ln.x2 - ln.x1, ln.y2 - ln.y1) : 0, circ, arcR: arc ? arc.r : 0, label: (es.find((e) => e.type === "text" && e.text.indexOf("상세") === 0) || {}).text };
+  });
+  // 선: 원(r8) 안 16mm × 5배 = 80 · 작은 원 r3 → 15 · 큰 원(위로 걸침)은 호 r30 · 테두리 원 8·40
+  check("CAD v22: DETAIL 상세도 (정확히 자르고 5배 확대)", Math.abs(st.len - 80) < 1e-6 && JSON.stringify(st.circ) === "[8,15,40]" && Math.abs(st.arcR - 30) < 1e-9 && st.label === "상세 A (5:1)", JSON.stringify(st));
+  await page.close();
+}
+
+async function testCadShare(browser) {
+  const page = await newPage(browser, { viewport: { width: 1400, height: 900 } });
+  const url = BASE.replace(/index\.html$/, "") + "cad/index.html";
+  await page.goto(url);
+  await page.waitForTimeout(600);
+  const link = await page.evaluate(async () => {
+    CAD.replaceDoc(CAD.newDoc()); CAD.state.doc.name = "공유 시험";
+    for (let i = 0; i < 50; i++) CAD.add({ type: "circle", cx: i * 10, cy: 0, r: 4 + (i % 3) });
+    return CAD.share.link();
+  });
+  const fresh = await newPage(browser, { viewport: { width: 1400, height: 900 } });
+  await fresh.goto(url);
+  await fresh.waitForTimeout(400);
+  await fresh.evaluate(() => { CAD.replaceDoc(CAD.newDoc()); CAD.add({ type: "line", x1: 0, y1: 0, x2: 9, y2: 9 }); });
+  await fresh.goto(link);
+  await fresh.waitForTimeout(800);
+  const st = await fresh.evaluate(() => ({ n: CAD.state.doc.entities.length, name: CAD.state.doc.name, hash: location.hash, r: CAD.state.doc.entities[1] && CAD.state.doc.entities[1].r }));
+  check("CAD v22: 공유 링크 (압축 #d=, 열면 새 도면)", link.indexOf("#d=z") > 0 && link.length < 1500 && st.n === 50 && st.name === "공유 시험 (공유)" && st.hash === "" && st.r === 5, JSON.stringify(Object.assign({ len: link.length }, st)));
+  await fresh.close();
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {
