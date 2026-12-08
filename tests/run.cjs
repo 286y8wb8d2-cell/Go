@@ -150,6 +150,82 @@ async function testCard(browser) {
 }
 
 // ---------------------------------------------
+// 3-1. 금융자산 › 추이: 시장과 비교 (지금 종목을 1년 들고 있었다면 vs 지수)
+// ---------------------------------------------
+async function testBench(browser) {
+  const page = await newPage(browser);
+  await loadWith(page, SAMPLE);
+  await page.click('.tab-btn[data-tab="assets"]');
+  await page.click('[data-subtab="assets:trend"]');
+  await page.waitForTimeout(300);
+  // 공개 시세 파일(tests/fixtures/market-data.json)로 직접 계산한 값: QQQ 2주 + SCHD 20주, 그달 환율로 원화
+  const fx = JSON.parse(fs.readFileSync(path.join(FIX, "market-data.json"), "utf8"));
+  const c = (k) => fx.stocks[k].closes;
+  const r = fx.markets["KRW=X"].closes;
+  const n = r.length;
+  const v = (i) => (2 * c("QQQ")[i] + 20 * c("SCHD")[i]) * r[i];
+  const expected = (v(n - 1) / v(n - 13) - 1) * 100;
+  const got = await page.evaluate(() => {
+    const res = assetBenchCompute(12);
+    return { mine: res.lines.mine[12], ks: res.lines["^KS11"] && res.lines["^KS11"][12], used: res.used.length, points: res.points };
+  });
+  check("비교: 1년 포트폴리오 수익률 (환율 포함)", Math.abs(got.mine - expected) < 0.01 && got.used === 2 && got.points === 13, JSON.stringify(got) + " 기대 " + expected.toFixed(2));
+  const visible = await page.isVisible("#asset-bench-chart");
+  const legend = await page.$$eval("#asset-bench-legend li", (l) => l.length);
+  const summary = await page.textContent("#asset-bench-summary");
+  check("비교: 그래프·범례 4개·요약", visible && legend === 4 && /1년 동안 그대로 들고 있었다면 [+-]?\d/.test(summary), legend + " " + summary);
+  await page.click('[data-bench-period="24"]');
+  const summary2 = await page.textContent("#asset-bench-summary");
+  const pts = await page.evaluate(() => assetBenchLast.points);
+  check("비교: 2년으로 바꾸기 (시세 파일 24개월 → 23개월)", /(2년|23개월) 동안/.test(summary2) && pts >= 24, summary2 + " " + pts);
+  check("비교: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
+  await page.context().close();
+}
+
+// ---------------------------------------------
+// 3-2. 가계부 실제 지출: 봉투 예산 (남은 돈 넘기기)
+// ---------------------------------------------
+async function testEnvelope(browser) {
+  const page = await newPage(browser);
+  const data = Object.assign({}, SAMPLE, {
+    "household-card": {
+      budget: 0, cats: {},
+      tx: [
+        { date: "2026-09-10", merchant: "배달의민족", amount: 15000, installment: 0 },
+        { date: "2026-10-03", merchant: "배달의민족", amount: 23500, installment: 0 },
+        { date: "2026-10-02", merchant: "스타벅스 테스트점", amount: 5800, installment: 0 },
+        { date: "2026-10-09", merchant: "넷플릭스", amount: 13500, installment: 0 },
+      ],
+    },
+    "household-envelope": { amounts: { food: 20000, cafe: 3000 }, rollover: true, since: "2026-09" },
+  });
+  await loadWith(page, data);
+  await page.click('.tab-btn[data-tab="budget"]');
+  await page.click('[data-subtab="budget:card"]');
+  await page.click('#card-month-chips button:has-text("10월")');
+  // 식비: 9월 5,000 남음 → 10월 25,000 중 23,500 → 1,500 남음 / 카페: 9월 안 씀 3,000 → 6,000 중 5,800 → 200 남음
+  const rows = await page.evaluate(() => getBudgetEnvMonth("2026-10").map((r) => r.cat.key + ":" + r.carry + ":" + r.left));
+  check("봉투: 남은 돈 넘기기 계산", rows.join(",") === "cafe:3000:200,food:5000:1500" || rows.join(",") === "food:5000:1500,cafe:3000:200", rows.join(","));
+  const items = await page.$$eval("#env-list .env-item", (l) => l.length);
+  const loose = await page.textContent("#env-list");
+  check("봉투: 목록 2개 + 봉투 없는 분류(구독)", items === 2 && /봉투 없는 분류.*구독/.test(loose), items + " " + loose);
+  // 넘기기 끄기 → 식비 20,000 중 23,500 → 넘침
+  await page.click("#env-form-box summary");
+  await page.uncheck("#env-rollover");
+  const summary = await page.textContent("#env-summary");
+  check("봉투: 넘기기 끄면 넘친 봉투 알림", /넘침 \(.*식비/.test(summary), summary);
+  // 금액 바꿔 저장 → 저장된 값
+  await page.fill('[data-env-cat="food"]', "30000");
+  await page.click('#env-form button[type="submit"]');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("household-envelope")).amounts.food);
+  check("봉투: 금액 저장", saved === 30000, String(saved));
+  const backup = await page.evaluate(() => BACKUP_SETTINGS_KEYS.indexOf("household-envelope") >= 0);
+  check("봉투: 백업에 포함", backup);
+  check("봉투: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
+  await page.context().close();
+}
+
+// ---------------------------------------------
 // 4. 비트코인 매수 기록 → 평균 매입가, 보유 코인 잠금
 // ---------------------------------------------
 async function testTrades(browser) {
@@ -1261,7 +1337,7 @@ async function testCadAnnot(browser) {
 
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testCadExtra, testCadSuggest, testCadAnnot, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testBench, testEnvelope, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testCadExtra, testCadSuggest, testCadAnnot, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

@@ -25,8 +25,8 @@ const BACKUP_ITEMS = [
   { key: "household-btc-trades", label: "비트코인 매수 기록", unit: "건", check: isValidBtcTrade },
 ];
 
-// 목록이 아닌 설정값 (시뮬레이션 입력값, 비트코인 설정: 거래소·스택 목표, 시세 자동 갱신 설정, 자산 목표, 가계부, 카드 내역, 목표 비중, 세금 입력)
-const BACKUP_SETTINGS_KEYS = ["household-sim-settings", "household-btc-settings", "household-market-settings", "household-goal", "household-budget", "household-card", "household-rebalance", "household-tax"];
+// 목록이 아닌 설정값 (시뮬레이션 입력값, 비트코인 설정: 거래소·스택 목표, 시세 자동 갱신 설정, 자산 목표, 가계부, 카드 내역, 목표 비중, 세금 입력, 봉투 예산)
+const BACKUP_SETTINGS_KEYS = ["household-sim-settings", "household-btc-settings", "household-market-settings", "household-goal", "household-budget", "household-card", "household-rebalance", "household-tax", "household-envelope"];
 
 // =============================================
 // 2. 데이터 모양 검사

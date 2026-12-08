@@ -459,6 +459,8 @@ function renderBudgetCard() {
 
   renderBudgetCardCats(data);
   renderBudgetCardTx(data);
+  // 봉투 예산(budget-envelope.js)도 고른 달로 — 처음 그릴 때는 아직 안 불러와서 건너뜀
+  if (typeof renderBudgetEnv === "function") renderBudgetEnv();
 }
 
 // 분류별 막대 + 많이 쓴 가맹점

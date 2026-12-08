@@ -35,7 +35,7 @@ const round = (value, digits = 4) => (Number.isFinite(value) ? Number(value.toFi
 async function fetchQuote(symbol) {
   let json;
   for (let attempt = 0; attempt < 4; attempt++) {
-    const url = `https://${HOSTS[attempt % 2]}/v8/finance/chart/${encodeURIComponent(symbol)}?range=2y&interval=1mo&events=div`;
+    const url = `https://${HOSTS[attempt % 2]}/v8/finance/chart/${encodeURIComponent(symbol)}?range=5y&interval=1mo&events=div`;
     try {
       json = await get(url);
       break;
@@ -56,7 +56,7 @@ async function fetchQuote(symbol) {
     .filter((d) => d.date >= yearAgo && d.amount > 0)
     .sort((a, b) => a.date - b.date);
   const divMonths = [...new Set(dividends.map((d) => new Date(d.date * 1000).getUTCMonth() + 1))].sort((a, b) => a - b);
-  // 월말 종가 (작은 추이선용, 최근 24개월)
+  // 월말 종가 (작은 추이선·시장과 비교용, 최근 25개월 — 5년치를 받아 끝만 씀)
   const closes = (result.indicators?.quote?.[0]?.close || []).map((v) => round(v, 4)).filter((v) => v !== null);
   return {
     name: meta.longName || meta.shortName || symbol,
@@ -69,7 +69,7 @@ async function fetchQuote(symbol) {
     low52: round(meta.fiftyTwoWeekLow, 4),
     divTTM: round(dividends.reduce((sum, d) => sum + d.amount, 0), 4),
     divMonths,
-    closes: closes.slice(-24),
+    closes: closes.slice(-25), // 2년 비교(금융자산 › 시장과 비교)에 25개 필요
   };
 }
 
