@@ -183,6 +183,8 @@
     if (card) card.hidden = S.doc.entities.length > 0 || emptyDismissed;
   }
   let emptyDismissed = false;
+  // 그리기·부품 넣기 같은 도구를 켜면 안내 카드는 치움 (클릭을 가로채지 않게)
+  document.addEventListener("cad-tool", function (ev) { if (ev.detail !== "select" && !emptyDismissed) { emptyDismissed = true; renderEmpty(); } });
 
   // ---------- 예제 ----------
   const EXAMPLES = {

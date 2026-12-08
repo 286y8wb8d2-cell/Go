@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-version="20">
+<html lang="ko" data-version="21">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="웹 CAD">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <!-- ?v=숫자: 파일을 고칠 때마다 올림 (휴대폰 캐시 때문) -->
-  <link rel="stylesheet" href="cad.css?v=20">
+  <link rel="stylesheet" href="cad.css?v=21">
 </head>
 <body>
 
@@ -94,6 +94,9 @@
         <div class="rb-panel" data-rtab="insert"><div class="rb-btns">
           <button type="button" data-tool="viewbase"><span class="ic">◫</span>3D→도면</button>
         </div><div class="rb-title">도면 만들기</div></div>
+        <div class="rb-panel" data-rtab="insert"><div class="rb-btns">
+          <button type="button" data-tool="parts"><span class="ic">⚙</span>표준 부품</button>
+        </div><div class="rb-title">부품 (KS·ISO)</div></div>
         <div class="rb-panel rb-only" data-rtab="view"><div class="rb-btns">
           <button type="button" class="rb-desk" data-act="fit"><span class="ic">⛶</span>전체 보기</button>
           <button type="button" class="rb-desk" data-cmd="Z P"><span class="ic">↩</span>이전 화면</button>
@@ -250,7 +253,7 @@
 
   <header class="top">
     <button type="button" id="btn-menu" class="icon" aria-label="파일 메뉴">☰</button>
-    <span class="mb-logo mb-desk">웹 CAD <small>v20</small></span>
+    <span class="mb-logo mb-desk">웹 CAD <small>v21</small></span>
     <nav class="mb-items mb-desk">
       <button type="button" data-file="new">새 도면</button>
       <button type="button" data-file="open">열기</button>
@@ -394,31 +397,32 @@
       좌표: <b>100,50</b> 절대 · <b>@100,0</b> 상대 · <b>@80&lt;30</b> 거리&lt;각도 · 숫자만 = 커서 방향으로 그 거리<br>
       손가락 둘로 확대·이동, 컴퓨터는 휠·오른쪽 끌기.</p>
       <div id="ad-slot" class="ad-slot" hidden></div>
-      <p class="hint ver">웹 CAD v20 · 데이터는 이 기기에만 저장돼요</p>
+      <p class="hint ver">웹 CAD v21 · 데이터는 이 기기에만 저장돼요</p>
       <input id="file-open" type="file" accept=".json,.dxf,.dwg,application/json" hidden>
     </div>
   </aside>
 
-  <script src="vendor/three.min.js?v=20"></script>
-  <script src="core.js?v=20"></script>
-  <script src="view2d.js?v=20"></script>
-  <script src="edit.js?v=20"></script>
-  <script src="shapes.js?v=20"></script>
-  <script src="blocks.js?v=20"></script>
-  <script src="acad.js?v=20"></script>
-  <script src="files.js?v=20"></script>
-  <script src="export.js?v=20"></script>
-  <script src="dwg.js?v=20"></script>
-  <script src="ads.js?v=20"></script>
-  <script src="icons.js?v=20"></script>
-  <script src="layers.js?v=20"></script>
-  <script src="drawings.js?v=20"></script>
-  <script src="view3d.js?v=20"></script>
-  <script src="model3d.js?v=20"></script>
-  <script src="step.js?v=20"></script>
-  <script src="sim.js?v=20"></script>
-  <script src="cfd3d.js?v=20"></script>
-  <script src="ai.js?v=20"></script>
-  <script src="app.js?v=20"></script>
+  <script src="vendor/three.min.js?v=21"></script>
+  <script src="core.js?v=21"></script>
+  <script src="view2d.js?v=21"></script>
+  <script src="edit.js?v=21"></script>
+  <script src="shapes.js?v=21"></script>
+  <script src="blocks.js?v=21"></script>
+  <script src="acad.js?v=21"></script>
+  <script src="files.js?v=21"></script>
+  <script src="export.js?v=21"></script>
+  <script src="dwg.js?v=21"></script>
+  <script src="ads.js?v=21"></script>
+  <script src="icons.js?v=21"></script>
+  <script src="layers.js?v=21"></script>
+  <script src="drawings.js?v=21"></script>
+  <script src="parts.js?v=21"></script>
+  <script src="view3d.js?v=21"></script>
+  <script src="model3d.js?v=21"></script>
+  <script src="step.js?v=21"></script>
+  <script src="sim.js?v=21"></script>
+  <script src="cfd3d.js?v=21"></script>
+  <script src="ai.js?v=21"></script>
+  <script src="app.js?v=21"></script>
 </body>
 </html>

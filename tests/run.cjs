@@ -977,9 +977,37 @@ async function testCadDrawings(browser) {
   await page.close();
 }
 
+async function testCadParts(browser) {
+  const page = await newPage(browser, { viewport: { width: 1400, height: 900 } });
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  await page.evaluate(() => { CAD.replaceDoc(CAD.newDoc()); CAD.view.cx = 0; CAD.view.cy = 0; CAD.view.scale = 4; CAD.changed(); });
+  await page.fill("#cmd-input", "PART");
+  await page.press("#cmd-input", "Enter");
+  await page.waitForTimeout(200);
+  await page.click('#part-dlg [data-kind="bolt"]');
+  await page.selectOption('#part-dlg [data-pf="size"]', "M10");
+  await page.selectOption('#part-dlg [data-pf="len"]', "40");
+  const txt = await page.textContent("#part-dlg .pt-std");
+  check("CAD v21: PART = 표준 부품 창 (M10×40 볼트)", (await page.isVisible("#part-dlg")) && txt.indexOf("M10×40") >= 0, txt);
+  await page.click('#part-dlg [data-pt="go"]');
+  const cb = await page.locator("#cad-canvas").boundingBox();
+  await page.mouse.click(cb.x + cb.width / 2, cb.y + cb.height / 2);
+  await page.keyboard.press("Escape");
+  const st = await page.evaluate(() => {
+    const es = CAD.state.doc.entities, ex = CAD.extents(es.filter((e) => e.layer === "외형선"));
+    return { n: es.length, layers: [...new Set(es.map((e) => e.layer))].sort().join(","), w: ex[2] - ex[0], h: ex[3] - ex[1] };
+  });
+  // 머리 높이 k 6.4 + 길이 40, 맞모서리 e = 16 × 1.1547
+  check("CAD v21: 볼트 넣기 (외형선·중심선·가는선, 치수 규격대로)", st.n === 12 && st.layers === "가는선,외형선,중심선" && Math.abs(st.w - 46.4) < 0.01 && Math.abs(st.h - 18.475) < 0.01, JSON.stringify(st));
+  const br = await page.evaluate(() => { CAD.replaceDoc(CAD.newDoc()); const ids = CAD.insertPart({ kind: "bearing", size: "6204", view: "end" }, [0, 0]); const c = CAD.state.doc.entities.filter((e) => e.type === "circle").map((e) => e.r).sort((a, b) => b - a); const k = CAD.insertPart({ kind: "shaftkey", size: "30" }, [100, 0]); return { r0: c[0], rmin: c[c.length - 1], hatch: CAD.state.doc.entities.some((e) => e.type === "hatch") }; });
+  check("CAD v21: 베어링 6204 (Ø47/Ø20) · 축 키홈 해칭", br.r0 === 23.5 && br.rmin === 10 && br.hatch, JSON.stringify(br));
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {
