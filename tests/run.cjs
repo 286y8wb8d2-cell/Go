@@ -1159,9 +1159,34 @@ async function testCadExtra(browser) {
   await page.close();
 }
 
+async function testCadSuggest(browser) {
+  const page = await newPage(browser, { viewport: { width: 1400, height: 900 } });
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  await page.click("#cmd-input");
+  await page.keyboard.type("DI");
+  const first = await page.evaluate(() => [...document.querySelectorAll("#cmd-suggest li b")].map((b) => b.textContent).slice(0, 3).join(","));
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  const tool = await page.evaluate(() => CAD.currentTool().name);
+  await page.keyboard.press("Escape");
+  await page.fill("#cmd-input", "");
+  await page.keyboard.type("부품");
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(150);
+  check("CAD v27: 명령 자동 완성 (DI → 목록, ↓ Enter, 한글 '부품' Tab)", first === "DI,DIM,DIA" && tool === "dim" && (await page.isVisible("#part-dlg")), first + " " + tool);
+  await page.keyboard.press("Escape");
+  // 새 도면 → 서식: 기계 도면 A3
+  await page.click('.mb-items [data-file="new"]');
+  await page.click('#tpl-dlg [data-tpl="mechA3"]');
+  const st = await page.evaluate(() => ({ cur: CAD.state.doc.current, ds: CAD.state.doc.dimStyle, frames: CAD.frames().length, layers: CAD.state.doc.layers.map((l) => l.name).join(",") }));
+  check("CAD v27: 새 도면 서식 (기계 A3: 층·KS 치수·도곽)", st.cur === "외형선" && st.ds.ts === 3.5 && st.frames === 1 && st.layers.indexOf("중심선") >= 0, JSON.stringify(st));
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testCadExtra, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testCadExtra, testCadSuggest, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

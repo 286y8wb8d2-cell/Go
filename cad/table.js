@@ -83,7 +83,7 @@
         let k = r * e.cw.length + c + (how === "tab" ? 1 : -1);
         if (k >= e.cells.length * e.cw.length) { CAD.checkpoint(); e.cells.push(e.cw.map(function () { return ""; })); CAD.changed(); } // 마지막 칸에서 Tab = 줄 더하기
         k = Math.max(0, k);
-        setTimeout(function () { editCell(e, Math.floor(k / e.cw.length), k % e.cw.length); });
+        editCell(e, Math.floor(k / e.cw.length), k % e.cw.length);
       }
     }, { tab: true });
   }

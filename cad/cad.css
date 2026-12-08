@@ -310,3 +310,16 @@ body.ai-open main { margin-bottom: 58dvh; }
 .ds-body label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ds-body input, .ds-body select { width: 120px; }
 .ds-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* v27 명령 자동 완성 */
+.cmd { position: relative; }
+.cmd-suggest { position: absolute; left: 8px; bottom: 100%; z-index: 30; margin: 0 0 4px; padding: 4px; list-style: none; min-width: min(360px, 92vw); max-width: 92vw; background: #23262d; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #0009; }
+.cmd-suggest[hidden] { display: none; }
+.cmd-suggest li { display: flex; align-items: baseline; gap: 10px; padding: 6px 8px; border-radius: 5px; cursor: pointer; }
+.cmd-suggest li.on, .cmd-suggest li:hover { background: #2a78d633; }
+.cmd-suggest b { min-width: 72px; font-family: ui-monospace, Menlo, monospace; color: #7fc4ff; }
+.cmd-suggest small { margin-left: auto; opacity: 0.55; font-size: 11px; }
+.lm.tpl { width: min(520px, 100%); }
+.tpl-list { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.tpl-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 12px; }
+.tpl-list button span { font-size: 12px; opacity: 0.7; }

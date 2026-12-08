@@ -51,9 +51,10 @@
     box.hidden = true;
     const cb = done;
     done = null;
-    if (cb) cb(ok ? box.value.replace(/\s+$/, "") : null, how || (ok ? "enter" : "cancel"));
+    const h = how || (ok ? "enter" : "cancel");
     const c = document.getElementById("cmd-input");
-    if (c && CAD.wide && CAD.wide()) c.focus();
+    if (c && h !== "tab" && h !== "backtab" && matchMedia("(pointer: fine)").matches) c.focus();
+    if (cb) cb(ok ? box.value.replace(/\s+$/, "") : null, h);
   }
 
   // 글자 도구: 누른 곳에 바로 쓰기
