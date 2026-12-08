@@ -78,7 +78,17 @@
       });
       return true;
     }
-    if (CAD.isDim(e) && e.type !== "leader") {
+    if (e.type === "leader" || e.type === "datum") {
+      const k = e.type === "leader" ? "text" : "letter", q = e.type === "leader" ? e.pts[e.pts.length - 1] : [e.lx, e.ly], sp = CAD.toScreen(q[0], q[1]);
+      open(sp[0], sp[1], e.size * CAD.view.scale, e[k] || "", null, function (s) {
+        if (s === null || s === e[k] || (k === "letter" && !s.trim())) return;
+        CAD.checkpoint();
+        e[k] = k === "letter" ? s.trim().slice(0, 3) : s;
+        CAD.changed();
+      });
+      return true;
+    }
+    if (CAD.isDim(e) || /^dim/.test(e.type)) {
       const b = CAD.bbox(e), sp = CAD.toScreen((b[0] + b[2]) / 2, (b[1] + b[3]) / 2);
       open(sp[0], sp[1], 16, e.txt || "<>", "<> = 잰 값 (예: Ø<> h7)", function (s) {
         if (s === null) return;

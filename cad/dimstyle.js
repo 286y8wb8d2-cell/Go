@@ -45,7 +45,7 @@
       if (Object.keys(st).length) S.doc.dimStyle = st; else delete S.doc.dimStyle;
       let n = 0;
       if (a === "all") S.doc.entities.forEach(function (e) {
-        if (!CAD.isDim(e) || e.type === "leader") return;
+        if (!/^dim/.test(e.type)) return;
         ["ts", "as", "dec"].forEach(function (k) { if (st[k] !== undefined) e[k] = st[k]; else delete e[k]; });
         n++;
       });

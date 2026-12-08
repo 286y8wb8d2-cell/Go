@@ -1184,9 +1184,84 @@ async function testCadSuggest(browser) {
   await page.close();
 }
 
+async function testCadAnnot(browser) {
+  const page = await newPage(browser, { viewport: { width: 1500, height: 900 } });
+  const errs = [];
+  page.on("pageerror", (e) => errs.push(e.message));
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  await page.evaluate(() => {
+    CAD.add({ type: "circle", cx: 0, cy: 0, r: 20 });
+    CAD.add({ type: "arc", cx: 100, cy: 0, r: 30, a1: 0, a2: 90 });
+    CAD.add({ type: "line", x1: 0, y1: -60, x2: 40, y2: -60 });
+    CAD.add({ type: "line", x1: 40, y1: -60, x2: 100, y2: -60 });
+    CAD.changed();
+    document.querySelector('[data-act="fit"]').click();
+  });
+  await page.waitForTimeout(200);
+  const at = async (x, y) => {
+    const p = await page.evaluate(([x, y]) => { const r = document.getElementById("cad-canvas").getBoundingClientRect(), s = CAD.toScreen(x, y); return [r.left + s[0], r.top + s[1]]; }, [x, y]);
+    await page.mouse.click(p[0], p[1]);
+    await page.waitForTimeout(60);
+  };
+  await page.click('[data-rtab-btn="annot"]');
+  const panels = await page.evaluate(() => [...document.querySelectorAll('.rb-panel[data-rtab="annot"]')].filter((p) => p.offsetParent).map((p) => p.querySelector(".rb-title").textContent).join(","));
+  // 지름 치수: 리본 단추 → 원 → 위치
+  await page.click('[data-tooldup="dimdia"]');
+  await at(20, 0);
+  await at(35, 25);
+  await page.keyboard.press("Escape");
+  // 호 길이: 명령 DAR → 호 → 위치
+  await page.click("#cmd-input");
+  await page.keyboard.type("DAR");
+  await page.keyboard.press("Enter");
+  await at(100 + 30 * Math.cos(Math.PI / 4), 30 * Math.sin(Math.PI / 4));
+  await at(100 + 40 * Math.cos(Math.PI / 4), 40 * Math.sin(Math.PI / 4));
+  await page.keyboard.press("Escape");
+  const r1 = await page.evaluate(() => {
+    const d = CAD.state.doc.entities;
+    const dia = d.find((e) => e.type === "dimdia"), arc = d.find((e) => e.type === "dimarc");
+    return { dia: dia && dia.r, diaLayer: dia && dia.layer, arc: arc && CAD.measure(arc)["호 길이"], arcR: arc && Math.round(arc.R), color: (CAD.layerByName("치수") || {}).color };
+  });
+  check("CAD v28: 주석 탭 묶음 + 지름 치수·호 길이 치수 (치수 층 자동)", panels.indexOf("문자") >= 0 && panels.indexOf("치수 스타일") >= 0 && r1.dia === 20 && r1.diaLayer === "치수" && r1.color === "#00ffff" && r1.arc === "47.12" && r1.arcR === 40, panels + " " + JSON.stringify(r1));
+  // 빠른 치수: 선 두 개 고르고 QDIM → 아래쪽 클릭 → 연속 치수 2개 (40, 60)
+  await page.evaluate(() => { const d = CAD.state.doc.entities.filter((e) => e.type === "line"); CAD.state.selection = new Set(d.map((e) => e.id)); CAD.changed(); });
+  await page.fill("#cmd-input", "");
+  await page.keyboard.type("QDIM");
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => { CAD.view.cy = -40; CAD.view.scale *= 0.7; CAD.changed(); });
+  await at(50, -75);
+  const q = await page.evaluate(() => CAD.state.doc.entities.filter((e) => e.type === "dim").map((e) => Math.round(CAD.dimGeometry(e).len)).join(","));
+  // 세로좌표·꺾기·데이텀·찾기 바꾸기·치수 간격·스타일 고르기·DXF
+  const r2 = await page.evaluate(() => {
+    const D = CAD.state.doc.entities;
+    CAD.add({ type: "dimord", x: 40, y: -60, lx: 40, ly: -90, oax: "x" });
+    CAD.add({ type: "dimjog", cx: 0, cy: 0, r: 20, ang: 30, jx: 5, jy: 2 });
+    CAD.add({ type: "datum", x: 20, y: -60, lx: 20, ly: -50, letter: "B" });
+    CAD.add({ type: "text", x: 0, y: 50, text: "재질 SS400", size: 5 });
+    CAD.add({ type: "leader", pts: [[0, 0], [10, 10]], text: "SS400 4개" });
+    const ord = CAD.measure(D[D.length - 5]).세로좌표;
+    const n = CAD.replaceText("SS400", "SM45C");
+    const found = CAD.findText("sm45c").length;
+    const a = CAD.add({ type: "dim", x1: 0, y1: 0, x2: 50, y2: 0, dang: 0, off: 10 }) || D[D.length - 1];
+    const b = D[D.length - 1] === a ? a : D[D.length - 1];
+    CAD.add({ type: "dim", x1: 0, y1: 0, x2: 80, y2: 0, dang: 0, off: 30 });
+    const c = D[D.length - 1];
+    const sp = CAD.spaceDims(b, [c], 8);
+    const gap = Math.round((CAD.dimGeometry(c).a[1] - CAD.dimGeometry(b).a[1]) * 100) / 100;
+    CAD.state.selection = new Set([c.id]);
+    const sel = document.getElementById("rb-dimstyle");
+    sel.value = "ks"; sel.dispatchEvent(new Event("change"));
+    const dxf = CAD.makeDxf();
+    return { ord: ord, n: n, found: found, sp: sp, gap: gap, ds: CAD.state.doc.dimStyle.ts, cts: c.ts, selText: sel.options[sel.selectedIndex].text, dxf: dxf.indexOf("47.12") > 0 && dxf.indexOf("R20") > 0 && /\nB\r?\n/.test(dxf) };
+  });
+  check("CAD v28: 빠른 치수·세로좌표·데이텀·찾기·바꾸기·치수 간격·스타일 고르기·DXF", q === "40,60" && r2.ord === "X 40" && r2.n === 2 && r2.found === 2 && r2.sp === 1 && r2.gap === 8 && r2.ds === 3.5 && r2.cts === 3.5 && r2.dxf && !errs.length, q + " " + JSON.stringify(r2) + " " + errs.join("|"));
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testCadExtra, testCadSuggest, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testCadExtra, testCadSuggest, testCadAnnot, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

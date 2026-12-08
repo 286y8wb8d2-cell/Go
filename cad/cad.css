@@ -323,3 +323,15 @@ body.ai-open main { margin-bottom: 58dvh; }
 .tpl-list { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .tpl-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 12px; }
 .tpl-list button span { font-size: 12px; opacity: 0.7; }
+/* v28: 주석 탭 — 큰 단추(문자·치수·해치), 휴대폰 전용 단추, 세로로 쌓는 묶음 */
+@media (min-width: 900px) and (pointer: fine) {
+  .ribbon .rb-btns button.rb-big { grid-row: span 3; flex-direction: column; width: 52px; height: auto; min-height: 84px; font-size: 11px; gap: 4px; justify-content: center; }
+  .ribbon .rb-btns button.rb-big .ic svg { width: 28px; height: 28px; }
+  .ribbon .rb-btns .rb-mob { display: none; }
+  .ribbon .rb-btns.rb-col { grid-template-rows: repeat(3, auto); }
+  .ribbon .rb-ds select { min-width: 170px; }
+}
+.fd-chk { flex-direction: row !important; align-items: center; gap: 6px; }
+.fd-chk { justify-content: flex-start !important; }
+.fd-chk input { width: auto !important; }
+#find-dlg input[type="text"] { width: 200px; }

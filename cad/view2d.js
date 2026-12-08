@@ -201,11 +201,16 @@
   function drawDim(c, e, tS, scale) {
     const g = CAD.dimGeometry(e);
     const p1 = tS(e.x1, e.y1), p2 = tS(e.x2, e.y2), a = tS(g.a[0], g.a[1]), b = tS(g.b[0], g.b[1]);
-    const ext = Math.sign(e.off || 1) * 2 / scale;
-    const ea = tS(g.a[0] + g.nx * ext, g.a[1] + g.ny * ext), eb = tS(g.b[0] + g.nx * ext, g.b[1] + g.ny * ext);
+    // 보조선: 도형에서 조금 띄우고(ISO 0.625) 치수선 너머로 조금 더(1.25) — 글자 크기를 정했으면 그 비율로, 아니면 화면 픽셀로
+    const k = e.ts ? e.ts / 2.5 : 0, exe = k ? 1.25 * k : 6 / scale, exo = k ? 0.625 * k : 3 / scale;
+    function ext(p, q) {
+      const dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy);
+      if (d < 1e-9) return null;
+      const ux = dx / d, uy = dy / d, s = Math.min(exo, d * 0.5);
+      return [tS(p[0] + ux * s, p[1] + uy * s), tS(q[0] + ux * exe, q[1] + uy * exe)];
+    }
     c.lineWidth = 1;
-    c.moveTo(p1[0], p1[1]); c.lineTo(ea[0], ea[1]);
-    c.moveTo(p2[0], p2[1]); c.lineTo(eb[0], eb[1]);
+    [ext([e.x1, e.y1], g.a), ext([e.x2, e.y2], g.b)].forEach(function (l) { if (l) { c.moveTo(l[0][0], l[0][1]); c.lineTo(l[1][0], l[1][1]); } });
     c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]);
     c.stroke();
     // 화살표
