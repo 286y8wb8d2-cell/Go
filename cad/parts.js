@@ -192,6 +192,9 @@
     CAD.checkpoint();
     const ids = [];
     placed(o, at || [0, 0], rot || 0).forEach(function (e) { const n = CAD.normalize(e); n.id = S.doc.nextId++; S.doc.entities.push(n); ids.push(n.id); });
+    // 부품표(BOM)를 위해 넣은 부품을 기록 (같은 규격이면 수량만 늘림)
+    const log = S.doc.partsLog || (S.doc.partsLog = []), nm = label(o), hit = log.find(function (p) { return p.name === nm; });
+    if (hit) hit.n++; else log.push({ name: nm, std: KINDS[o.kind].std.split(" · ")[0], n: 1 });
     S.selection.clear();
     ids.forEach(function (id) { S.selection.add(id); });
     CAD.changed();

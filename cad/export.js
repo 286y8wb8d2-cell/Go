@@ -44,7 +44,7 @@
     list.forEach(function (e) {
       const color = paperColor(CAD.layerColor(e), mono);
       const elw = CAD.entityLw(e) || undefined;
-      if (e.type === "text") { texts.push({ x: e.x, y: e.y, size: e.size, text: e.text, angle: e.angle || 0, color: color }); return; }
+      if (e.type === "text") { CAD.textRows(e).forEach(function (r) { texts.push({ x: r.x, y: r.y, size: e.size, text: r.text, angle: e.angle || 0, color: color }); }); return; }
       if (e.type === "dim") {
         const g = CAD.dimGeometry(e);
         const ext = Math.sign(e.off || 1) * 2;
@@ -567,7 +567,10 @@
         case "arc": head("ARC"); g(10, e.cx); g(20, e.cy); g(30, z); g(40, e.r); g(50, ((e.a1 % 360) + 360) % 360); g(51, ((e.a2 % 360) + 360) % 360); break;
         case "rect": poly(CAD.outline(e), true); break;
         case "polyline": poly(e.pts, e.closed, e.bulges); break;
-        case "text": head("TEXT"); g(10, e.x); g(20, e.y); g(30, z); g(40, e.size); g(1, e.text); if (e.angle) g(50, e.angle); break;
+        case "text":
+          // 여러 줄 글자는 줄마다 TEXT 하나씩 (어느 프로그램에서나 그대로 보임)
+          CAD.textRows(e).forEach(function (r) { head("TEXT"); g(10, r.x); g(20, r.y); g(30, z); g(40, e.size); g(1, r.text); if (e.angle) g(50, e.angle); });
+          break;
         case "insert": {
           const bn = dxfBlockName(e.name);
           if (!written[bn]) {

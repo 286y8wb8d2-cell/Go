@@ -1073,9 +1073,47 @@ async function testCadDims(browser) {
   await page.close();
 }
 
+async function testCadTextTable(browser) {
+  const page = await newPage(browser, { viewport: { width: 1400, height: 900 } });
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  await page.evaluate(() => { CAD.replaceDoc(CAD.newDoc()); CAD.view.cx = 60; CAD.view.cy = -20; CAD.view.scale = 6; CAD.changed(); });
+  // 글자: 누른 자리에 입력 칸 → 여러 줄
+  await page.fill("#cmd-input", "T");
+  await page.press("#cmd-input", "Enter");
+  const cb = await page.locator("#cad-canvas").boundingBox();
+  await page.mouse.click(cb.x + 150, cb.y + 120);
+  const vis = await page.isVisible("#text-edit");
+  await page.keyboard.type("재질 SM45C");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("열처리 HRC40");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  const tx = await page.evaluate(() => { const t = CAD.state.doc.entities.find((e) => e.type === "text"); const dxf = CAD.makeDxf(); return { text: t && t.text, dxfTexts: (dxf.match(/\r?\nTEXT\r?\n/g) || []).length, h: CAD.bbox(t)[3] - CAD.bbox(t)[1] }; });
+  check("CAD v24: 글자 바로 쓰기 (여러 줄, DXF는 줄마다 TEXT)", vis && tx.text === "재질 SM45C\n열처리 HRC40" && tx.dxfTexts === 2 && tx.h > 20, JSON.stringify(tx));
+  // 두 번 눌러 고치기
+  const tp = await page.evaluate(() => { const t = CAD.state.doc.entities.find((e) => e.type === "text"); return CAD.toScreen(t.x + 4, t.y + 3); });
+  await page.mouse.dblclick(cb.x + tp[0], cb.y + tp[1]);
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("고친 글자");
+  await page.keyboard.press("Enter");
+  const t2 = await page.evaluate(() => CAD.state.doc.entities.find((e) => e.type === "text").text);
+  check("CAD v24: 글자 두 번 눌러 고치기", t2 === "고친 글자", t2);
+  // 부품표: 넣은 표준 부품으로 채움 · Tab으로 다음 칸
+  await page.evaluate(() => { CAD.insertPart({ kind: "bolt", size: "M8", len: 30 }, [300, 0]); CAD.insertPart({ kind: "bolt", size: "M8", len: 30 }, [300, 40]); CAD.insertPart({ kind: "washer", size: "M8" }, [350, 0]); });
+  for (const v of ["BOM", "0,0"]) { await page.fill("#cmd-input", v); await page.press("#cmd-input", "Enter"); }
+  await page.waitForTimeout(100);
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("SM45C");
+  await page.keyboard.press("Enter");
+  const tb = await page.evaluate(() => { const t = CAD.state.doc.entities.find((e) => e.type === "table"); const P = CAD.prims(t); return { rows: t.cells, texts: P.texts.length, dxfOk: CAD.makeDxf().indexOf("SM45C") > 0 }; });
+  check("CAD v24: 부품표 (부품 자동 채움·수량, Tab 다음 칸)", tb.rows[1][1] === "육각 볼트 M8×30" && tb.rows[1][3] === "2" && tb.rows[1][2] === "SM45C" && tb.rows[2][1] === "평와셔 M8" && tb.dxfOk, JSON.stringify(tb));
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

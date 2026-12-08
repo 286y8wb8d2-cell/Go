@@ -415,15 +415,35 @@ window.CAD = window.CAD || {};
       case "polyline":
         return polyDist(x, y, outline(e), e.closed);
       case "text": {
-        const w = e.text.length * e.size * 0.75, h = e.size;
-        if (x >= e.x && x <= e.x + w && y >= e.y && y <= e.y + h) return 0;
-        return polyDist(x, y, [[e.x, e.y], [e.x + w, e.y], [e.x + w, e.y + h], [e.x, e.y + h]], true);
+        const q = textBox(e);
+        if (pointInPoly(x, y, q)) return 0;
+        return polyDist(x, y, q, true);
       }
     }
     return Infinity;
   }
 
   // 치수선 모양: 측정 두 점 + 수직 방향으로 off만큼 띄운 선
+  // 여러 줄 글자: 줄마다 아래로 1.6배 간격 (첫 줄 바닥이 기준점)
+  const LINE_GAP = 1.6;
+  function textLines(e) { return String(e.text).split("\n"); }
+  function textBox(e) {
+    const L = textLines(e), w = Math.max.apply(null, L.map(function (l) { return l.length; })) * e.size * 0.75, lo = -(L.length - 1) * e.size * LINE_GAP;
+    const a = ((e.angle || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    return [[0, lo], [w, lo], [w, e.size], [0, e.size]].map(function (v) { return [e.x + v[0] * c - v[1] * s, e.y + v[0] * s + v[1] * c]; });
+  }
+  function pointInPoly(x, y, q) {
+    let inside = false;
+    for (let i = 0, j = q.length - 1; i < q.length; j = i++) {
+      if ((q[i][1] > y) !== (q[j][1] > y) && x < ((q[j][0] - q[i][0]) * (y - q[i][1])) / (q[j][1] - q[i][1]) + q[i][0]) inside = !inside;
+    }
+    return inside;
+  }
+  // 글자 한 줄씩 [{x, y, text}] (회전 반영)
+  function textRows(e) {
+    const a = ((e.angle || 0) * Math.PI) / 180;
+    return textLines(e).map(function (l, i) { const d = i * e.size * LINE_GAP; return { x: e.x + Math.sin(a) * d, y: e.y - Math.cos(a) * d, text: l }; });
+  }
   function dimGeometry(e) {
     if (typeof e.dang === "number") {
       // 가로·세로(회전) 치수: dang 방향으로 잰 길이, 치수선은 그 방향과 나란히
@@ -484,8 +504,7 @@ window.CAD = window.CAD || {};
     if (EXT[e.type] && EXT[e.type].bbox) return EXT[e.type].bbox(e);
     if (e.type === "circle") return [e.cx - e.r, e.cy - e.r, e.cx + e.r, e.cy + e.r];
     if (e.type === "text") {
-      const w = e.text.length * e.size * 0.75, a = ((e.angle || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
-      const q = [[0, 0], [w, 0], [w, e.size], [0, e.size]].map(function (v) { return [e.x + v[0] * c - v[1] * s, e.y + v[0] * s + v[1] * c]; });
+      const q = textBox(e);
       const xs = q.map(function (v) { return v[0]; }), ys = q.map(function (v) { return v[1]; });
       return [Math.min.apply(null, xs), Math.min.apply(null, ys), Math.max.apply(null, xs), Math.max.apply(null, ys)];
     }
@@ -975,6 +994,8 @@ window.CAD = window.CAD || {};
     bbox: bbox,
     extents: extents,
     dimLabel: dimLabel,
+    textRows: textRows,
+    textLines: textLines,
     snapPoints: snapPoints,
     move: move,
     rotate: rotate,
