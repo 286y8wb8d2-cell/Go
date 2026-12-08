@@ -100,6 +100,7 @@
       dmin = Math.min(dmin, d); dmax = Math.max(dmax, d);
     }); });
     if (!isFinite(box[0])) return { vis: [], hid: [], box: [0, 0, 0, 0] };
+    if (opts.box) box = opts.box.slice(); // 단면도: 원래 입체 크기에 맞춰 다른 그림과 줄 맞춤
     const N = opts.res || 900;
     const Z = zbuffer(tris, V, box, N);
     const eps = Math.max(1e-6, (dmax - dmin) * 0.004) + 1.5 / Z.s;
@@ -196,10 +197,39 @@
     return out;
   }
 
+  // 단면: 보는 쪽(앞)을 평면으로 잘라 내고, 잘린 면의 테두리 고리(2D)를 돌려줌
+  function sectionCut(tris, V, s0) {
+    const keep = [], cuts = [];
+    const f = function (p) { return dot(p, V.d) - s0; }; // > 0 = 평면보다 앞(잘라 냄)
+    const lerp = function (a, b, fa, fb) { const t = fa / (fa - fb); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; };
+    tris.forEach(function (t) {
+      const fs = t.map(f);
+      if (fs[0] <= 0 && fs[1] <= 0 && fs[2] <= 0) { keep.push(t); return; }
+      if (fs[0] > 0 && fs[1] > 0 && fs[2] > 0) return;
+      const poly = [], hit = [];
+      for (let i = 0; i < 3; i++) {
+        const a = t[i], b = t[(i + 1) % 3], fa = fs[i], fb = fs[(i + 1) % 3];
+        if (fa <= 0) poly.push(a);
+        if ((fa <= 0) !== (fb <= 0)) { const q = lerp(a, b, fa, fb); poly.push(q); hit.push(q); }
+      }
+      for (let i = 1; i + 1 < poly.length; i++) keep.push([poly[0], poly[i], poly[i + 1]]);
+      if (hit.length === 2) cuts.push([[dot(hit[0], V.u), dot(hit[0], V.v)], [dot(hit[1], V.u), dot(hit[1], V.v)]]);
+    });
+    return { tris: keep, cuts: cuts };
+  }
+  // 잘린 선분들을 닫힌 고리로
+  function loopsOf(segs, tol) {
+    return chain(segs, tol).filter(function (pts) {
+      return pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < tol * 3;
+    }).map(function (pts) { return pts.slice(0, -1); });
+  }
+
   function ensureLayers() {
     if (!CAD.layerByName("외형선")) { const l = CAD.addLayer("외형선", "#ffffff"); l.lw = 0.5; l.desc = "보이는 윤곽"; }
     if (!CAD.layerByName("숨은선")) { const l = CAD.addLayer("숨은선", "#ffff00"); l.lt = "hidden"; l.lw = 0.25; l.desc = "보이지 않는 윤곽"; }
     if (!CAD.layerByName("글자")) { const l = CAD.addLayer("글자", "#00ff00"); l.lw = 0.18; }
+    if (!CAD.layerByName("가는선")) { const l = CAD.addLayer("가는선", "#c0c0c0"); l.lw = 0.18; l.desc = "해칭·가는 실선"; }
+    if (!CAD.layerByName("중심선")) { const l = CAD.addLayer("중심선", "#ff0000"); l.lt = "center"; l.lw = 0.18; }
   }
 
   // 도면 만들기: 정면도를 기준점 p(왼쪽 아래)에 두고 3각법으로 평면도(위)·우측면도(오른쪽)·등각도(오른쪽 위)
@@ -212,6 +242,19 @@
     if (opts.iso) list.push("iso");
     const res = {};
     list.forEach(function (k) { res[k] = project(tris, VIEWS[k], { hidden: k === "iso" ? false : opts.hidden }); });
+    // 정면도를 단면 A-A로: 입체 가운데(앞뒤)에서 잘라 뒤쪽만 그리고, 잘린 면은 빗금 (단면도에는 숨은선을 안 그림)
+    let secY = null;
+    if (opts.section && res.front) {
+      const F = VIEWS.front;
+      let lo = Infinity, hi = -Infinity;
+      tris.forEach(function (t) { t.forEach(function (p) { const v = dot(p, F.d); lo = Math.min(lo, v); hi = Math.max(hi, v); }); });
+      const s0 = typeof opts.section === "number" ? -opts.section : (lo + hi) / 2;
+      const cut = sectionCut(tris, F, s0), fb = res.front.box;
+      const r = project(cut.tris, F, { hidden: false, box: fb });
+      r.loops = loopsOf(cut.cuts, Math.max(1e-4, Math.max(fb[2] - fb[0], fb[3] - fb[1]) * 1e-4));
+      res.front = r;
+      secY = -s0; // 평면도에서 자르는 선의 위치 (y)
+    }
     const sz = function (k) { const b = res[k].box; return [(b[2] - b[0]) * sc, (b[3] - b[1]) * sc]; };
     const fr = sz("front"), gap = Math.max(15, Math.max(fr[0], fr[1]) * 0.35);
     let at = opts.at;
@@ -245,12 +288,21 @@
         });
       });
       const w = (b[2] - b[0]) * sc, ts = Math.max(2.5, Math.min(7, gap * 0.18));
-      add({ type: "text", x: o[0] + w / 2 - VIEWS[k].name.length * ts * 0.45, y: o[1] - ts * 2.2, text: VIEWS[k].name + (sc !== 1 ? "  S=" + scaleLabel(sc) : ""), size: ts, layer: "글자" });
+      if (r.loops && r.loops.length) add({ type: "hatch", loops: r.loops.map(function (l) { return l.map(T); }), pattern: "ansi31", hs: Math.max(1.5, Math.max(fr[0], fr[1]) / 40), layer: "가는선" });
+      if (k === "top" && secY !== null) {
+        // 자르는 선 (가는 1점 쇄선, 양 끝에 A)
+        const a = T([b[0], secY]), c = T([b[2], secY]), ex = Math.max(4, ts);
+        add({ type: "line", x1: a[0] - ex, y1: a[1], x2: c[0] + ex, y2: c[1], layer: "중심선" });
+        add({ type: "text", x: a[0] - ex - ts * 0.9, y: a[1] + ts * 0.4, text: "A", size: ts, layer: "글자" });
+        add({ type: "text", x: c[0] + ex + ts * 0.2, y: c[1] + ts * 0.4, text: "A", size: ts, layer: "글자" });
+      }
+      const nm = k === "front" && secY !== null ? "단면 A-A" : VIEWS[k].name;
+      add({ type: "text", x: o[0] + w / 2 - nm.length * ts * 0.45, y: o[1] - ts * 2.2, text: nm + (sc !== 1 ? "  S=" + scaleLabel(sc) : ""), size: ts, layer: "글자" });
     });
     S.selection.clear();
     made.forEach(function (id) { S.selection.add(id); });
     CAD.changed();
-    return { count: made.length, views: Object.keys(res).map(function (k) { return VIEWS[k].name; }), at: at };
+    return { count: made.length, views: Object.keys(res).map(function (k) { return k === "front" && secY !== null ? "단면 A-A" : VIEWS[k].name; }), at: at };
   }
   // 닫힌 점 모음이 원이면 [cx, cy, r] (곡면 원기둥·구멍이 다각형 대신 진짜 원으로)
   function fitCircle(pts, tol) {
@@ -268,9 +320,9 @@
   function scaleLabel(s) { return s >= 1 ? CAD.fmt(s) + ":1" : "1:" + CAD.fmt(1 / s); }
 
   // 명령: VIEWBASE / VB / 도면 — 위치를 누르거나 Enter(자동 위치), 숫자 = 축척, H = 숨은선 켜고 끄기, I = 등각도
-  const drawOpts = { scale: 1, hidden: true, iso: true };
+  const drawOpts = { scale: 1, hidden: true, iso: true, section: false };
   function dPrompt() {
-    return "도면(정면·평면·우측면) 놓을 곳을 누르세요 · Enter=자동 위치 · 숫자=축척(지금 " + scaleLabel(drawOpts.scale) + ") · H 숨은선 " + (drawOpts.hidden ? "켬" : "끔") + " · I 등각도 " + (drawOpts.iso ? "켬" : "끔");
+    return "도면(정면·평면·우측면) 놓을 곳을 누르세요 · Enter=자동 위치 · 숫자=축척(지금 " + scaleLabel(drawOpts.scale) + ") · H 숨은선 " + (drawOpts.hidden ? "켬" : "끔") + " · I 등각도 " + (drawOpts.iso ? "켬" : "끔") + " · S 정면을 단면(A-A)으로 " + (drawOpts.section ? "켬" : "끔");
   }
   function run(at) {
     try {
@@ -288,6 +340,7 @@
       keyword: function (t, up) {
         if (up === "H") { drawOpts.hidden = !drawOpts.hidden; t.prompt = dPrompt(); return true; }
         if (up === "I") { drawOpts.iso = !drawOpts.iso; t.prompt = dPrompt(); return true; }
+        if (up === "S") { drawOpts.section = !drawOpts.section; t.prompt = dPrompt(); return true; }
         const m = up.match(/^1:(\d+(\.\d+)?)$/) || null;
         if (m) { drawOpts.scale = 1 / Number(m[1]); t.prompt = dPrompt(); return true; }
         return false;

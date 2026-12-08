@@ -974,6 +974,24 @@ async function testCadDrawings(browser) {
     return { hid: by("숨은선").length, texts: by("글자").map((e) => e.text), r: circ.length ? circ[0].r : 0, lt: CAD.layerByName("숨은선").lt };
   });
   check("CAD v20: VB 명령 → 3각법 도면 (축척 1:2, 원·숨은선 층)", st.hid >= 4 && st.texts.length === 4 && st.texts[0].indexOf("1:2") > 0 && Math.abs(st.r - 5) < 0.1 && st.lt === "hidden", JSON.stringify(st));
+  const sec = await page.evaluate(() => {
+    CAD.replaceDoc(CAD.newDoc()); CAD.add({ type: "rect", x: 0, y: 0, w: 100, h: 60, height: 20 }); CAD.add({ type: "circle", cx: 50, cy: 30, r: 10 });
+    const r = CAD.makeViews({ section: true, iso: false }), es = CAD.state.doc.entities, h = es.find((e) => e.type === "hatch");
+    const area = h ? h.loops.reduce((s, l) => s + Math.abs(l.reduce((a, p, i) => { const q = l[(i + 1) % l.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0) / 2), 0) : 0;
+    return { views: r.views, loops: h ? h.loops.length : 0, area: Math.round(area), A: es.filter((e) => e.text === "A").length, hidFront: es.filter((e) => e.layer === "숨은선").length };
+  });
+  // 가운데(y=30)에서 자르면 폭 100 - 구멍 20 = 80, 높이 20 → 빗금 넓이 1600 (고리 2개), 숨은선은 우측면도의 2개만
+  check("CAD v25: 단면도 A-A (잘린 면 빗금, 자르는 선 A)", sec.views[0] === "단면 A-A" && sec.loops === 2 && Math.abs(sec.area - 1600) < 2 && sec.A === 2 && sec.hidFront === 2, JSON.stringify(sec));
+  await page.fill("#cmd-input", "D");
+  await page.press("#cmd-input", "Enter");
+  await page.waitForTimeout(150);
+  await page.click('#dimstyle-dlg [data-ds="ks"]');
+  await page.selectOption('#dimstyle-dlg [data-dsf="dec"]', "1");
+  await page.click('#dimstyle-dlg [data-ds="new"]');
+  for (const v of ["DIM", "0,0", "50,0", "25,-10"]) { await page.fill("#cmd-input", v); await page.press("#cmd-input", "Enter"); }
+  await page.keyboard.press("Escape");
+  const ds = await page.evaluate(() => { const d = CAD.state.doc.entities.filter((e) => e.type === "dim").pop(); return { ts: d.ts, as: d.as, dec: d.dec, label: CAD.dimLabel(d, CAD.fmt(CAD.dimGeometry(d).len, d.dec)), style: CAD.state.doc.dimStyle }; });
+  check("CAD v25: 치수 스타일 D (KS 3.5/3, 소수 1자리 → 새 치수)", ds.ts === 3.5 && ds.as === 3 && ds.dec === 1 && ds.label === "50.0", JSON.stringify(ds));
   await page.close();
 }
 
