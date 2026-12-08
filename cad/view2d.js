@@ -224,7 +224,7 @@
     c.font = (e.ts ? Math.max(6, e.ts * scale) : 12) + "px -apple-system, sans-serif";
     c.textAlign = "center";
     c.textBaseline = "bottom";
-    c.fillText(CAD.fmt(g.len, e.dec), 0, -3);
+    c.fillText(CAD.dimLabel(e, CAD.fmt(g.len, e.dec)), 0, -3);
     c.restore();
   }
 

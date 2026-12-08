@@ -1044,9 +1044,38 @@ async function testCadShare(browser) {
   await page.close();
 }
 
+async function testCadDims(browser) {
+  const page = await newPage(browser, { viewport: { width: 1400, height: 900 } });
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  await page.evaluate(() => { CAD.replaceDoc(CAD.newDoc()); });
+  const run = async (v) => { await page.fill("#cmd-input", v); await page.press("#cmd-input", "Enter"); };
+  for (const v of ["DIM", "60,20", "100,40", "80,60", "60,20", "100,40", "120,30"]) await run(v);
+  await page.keyboard.press("Escape");
+  for (const v of ["DIM", "0,0", "60,0", "30,-10"]) await run(v);
+  await page.keyboard.press("Escape");
+  for (const v of ["DCO", "100,0"]) await run(v);
+  await page.keyboard.press("Escape");
+  const st = await page.evaluate(() => CAD.state.doc.entities.filter((e) => e.type === "dim").map((e) => { const g = CAD.dimGeometry(e); return [e.dang === undefined ? "a" : e.dang, Math.round(g.len * 1000) / 1000, Math.round(g.a[1] * 1000) / 1000]; }));
+  check("CAD v23: DIM 가로·세로 자동 + DCO 연속 치수", JSON.stringify(st) === JSON.stringify([[0, 40, 60], [90, 20, 20], ["a", 60, -10], [0, 40, -10]]), JSON.stringify(st));
+  // 치수 문자 바꾸기 + DXF 저장·열기에서 유지
+  const rt = await page.evaluate(() => {
+    const d = CAD.state.doc.entities.find((e) => e.dang === 90);
+    d.txt = "Ø<> h7";
+    const lab = CAD.dimLabel(d, CAD.fmt(CAD.dimGeometry(d).len, d.dec));
+    const dxf = CAD.makeDxf();
+    CAD.replaceDoc(CAD.newDoc());
+    CAD.importDxf(dxf);
+    const back = CAD.state.doc.entities.filter((e) => e.type === "dim").map((e) => [e.dang, e.txt || "", Math.round(CAD.dimGeometry(e).len * 1000) / 1000]);
+    return { lab, back, hasCode: dxf.indexOf("%%c<> h7") > 0 };
+  });
+  check("CAD v23: 치수 문자(Ø<> h7)·세로 치수 DXF로 유지", rt.lab === "Ø20 h7" && rt.hasCode && rt.back.some((b) => b[0] === 90 && b[1] === "Ø<> h7" && b[2] === 20), JSON.stringify(rt));
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

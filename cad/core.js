@@ -170,6 +170,9 @@ window.CAD = window.CAD || {};
     if (Number(src.ts) > 0) e.ts = Number(src.ts);
     if (Number(src.as) > 0) e.as = Number(src.as);
     if (src.dec !== undefined && src.dec !== null && src.dec !== "" && Number(src.dec) >= 0 && Number(src.dec) <= 8) e.dec = Math.round(Number(src.dec));
+    // 치수: 가로·세로(회전) 치수의 방향 각도 dang(°), 치수 문자 바꾸기 txt ("<>" = 잰 값, 예: "Ø<> h7", "<>±0.1")
+    if (e.type === "dim" && src.dang !== undefined && src.dang !== null && src.dang !== "" && isFinite(Number(src.dang))) e.dang = Number(src.dang);
+    if (/^dim/.test(e.type) && typeof src.txt === "string" && src.txt.trim() && src.txt.trim() !== "<>") e.txt = src.txt.slice(0, 120);
     e.layer = src.layer && layerByName(src.layer) ? src.layer : state.doc.current;
     return e;
   }
@@ -422,6 +425,16 @@ window.CAD = window.CAD || {};
 
   // 치수선 모양: 측정 두 점 + 수직 방향으로 off만큼 띄운 선
   function dimGeometry(e) {
+    if (typeof e.dang === "number") {
+      // 가로·세로(회전) 치수: dang 방향으로 잰 길이, 치수선은 그 방향과 나란히
+      const r = (e.dang * Math.PI) / 180, ux = Math.cos(r), uy = Math.sin(r), nx = -uy, ny = ux;
+      const t2 = (e.x2 - e.x1) * nx + (e.y2 - e.y1) * ny;
+      const a = [e.x1 + nx * e.off, e.y1 + ny * e.off], b = [e.x2 + nx * (e.off - t2), e.y2 + ny * (e.off - t2)];
+      let an = e.dang % 360;
+      if (an > 180) an -= 360; if (an <= -180) an += 360;
+      if (an > 90 || an <= -90) an += an > 0 ? -180 : 180;
+      return { a: a, b: b, nx: nx, ny: ny, len: Math.abs((e.x2 - e.x1) * ux + (e.y2 - e.y1) * uy), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], angle: an };
+    }
     const dx = e.x2 - e.x1, dy = e.y2 - e.y1;
     const len = Math.hypot(dx, dy) || 1;
     const nx = -dy / len, ny = dx / len;
@@ -432,6 +445,12 @@ window.CAD = window.CAD || {};
     return { a: a, b: b, nx: nx, ny: ny, len: Math.hypot(dx, dy), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], angle: ang };
   }
 
+  // 치수 글자: 바꾼 문자(txt)가 있으면 "<>" 자리에 잰 값, %%c·%%p·%%d는 Ø·±·°
+  function dimLabel(e, value) {
+    if (!e.txt) return value;
+    const t = e.txt.replace(/%%c/gi, "Ø").replace(/%%p/gi, "±").replace(/%%d/gi, "°");
+    return t.indexOf("<>") >= 0 ? t.split("<>").join(value) : t;
+  }
   // 지름/반지름 치수: 중심에서 ang 방향으로 지시선, 원 밖으로 조금 나와서 글자
   function radGeometry(e) {
     const a = (e.ang * Math.PI) / 180, ux = Math.cos(a), uy = Math.sin(a);
@@ -443,7 +462,7 @@ window.CAD = window.CAD || {};
       tip: [e.cx + e.r * ux, e.cy + e.r * uy],
       tail: dia ? [e.cx - e.r * ux, e.cy - e.r * uy] : null,
       end: [e.cx + (e.r + out) * ux, e.cy + (e.r + out) * uy],
-      label: (dia ? "Ø" : "R") + fmt(dia ? e.r * 2 : e.r, e.dec),
+      label: dimLabel(e, (dia ? "Ø" : "R") + fmt(dia ? e.r * 2 : e.r, e.dec)),
       right: ux >= 0,
     };
   }
@@ -559,6 +578,10 @@ window.CAD = window.CAD || {};
       case "line":
       case "dim": {
         const a = tp(e.x1, e.y1), b = tp(e.x2, e.y2);
+        if (typeof e.dang === "number") {
+          const r = (e.dang * Math.PI) / 180, q = tp(e.x1 + Math.cos(r), e.y1 + Math.sin(r));
+          e.dang = (Math.atan2(q[1] - a[1], q[0] - a[0]) * 180) / Math.PI;
+        }
         e.x1 = a[0]; e.y1 = a[1]; e.x2 = b[0]; e.y2 = b[1];
         if (e.type === "dim" && scale) e.off *= scale.s * (scale.mirror ? -1 : 1);
         break;
@@ -951,6 +974,7 @@ window.CAD = window.CAD || {};
     fmt: fmt,
     bbox: bbox,
     extents: extents,
+    dimLabel: dimLabel,
     snapPoints: snapPoints,
     move: move,
     rotate: rotate,

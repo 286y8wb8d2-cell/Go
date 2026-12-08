@@ -239,7 +239,7 @@
     prims: function (e) {
       const arc = CAD.outline(e), w = sweepDeg(e), size = Math.max(Math.min(e.r * 0.18, 10), 2.5);
       const L = Math.min(size * 0.9, ((e.r * w * D2R) / 2) * 0.4);
-      const tm = (e.a1 + w / 2) * D2R, label = CAD.fmt(w) + "°", tw = textW(label, size);
+      const tm = (e.a1 + w / 2) * D2R, label = CAD.dimLabel(e, CAD.fmt(w, e.dec) + "°"), tw = textW(label, size);
       const mx = e.cx + (e.r + size * 0.6) * Math.cos(tm), my = e.cy + (e.r + size * 0.6) * Math.sin(tm);
       let ang = tm / D2R - 90;
       while (ang > 90) ang -= 180;

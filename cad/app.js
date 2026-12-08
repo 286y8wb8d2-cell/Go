@@ -86,6 +86,7 @@
       html += "<label>" + k + '<input type="number" step="any" inputmode="decimal" data-geom="' + k + '" value="' + CAD.fmt(e[k]) + '"></label>';
     });
     if (e.type === "text") html += '<label class="wide">내용<input data-geom="text" value="' + esc(e.text) + '"></label>';
+    if (CAD.isDim(e)) html += '<label class="wide">치수 문자 <small>(&lt;&gt; = 잰 값 · 예: Ø&lt;&gt; h7, &lt;&gt;±0.1)</small><input data-geom="txt" placeholder="&lt;&gt;" value="' + esc(e.txt || "") + '"></label>';
     return html;
   }
 
@@ -114,8 +115,9 @@
     } else if (t.dataset.geom && sel.length === 1) {
       const e = sel[0], k = t.dataset.geom;
       try {
-        const n = CAD.normalize(Object.assign({}, e, { [k]: k === "text" ? t.value : Number(t.value) }));
+        const n = CAD.normalize(Object.assign({}, e, { [k]: k === "text" || k === "txt" ? t.value : Number(t.value) }));
         Object.assign(e, n, { id: e.id });
+        if (k === "txt" && !n.txt) delete e.txt;
       } catch (err) { CAD.message(err.message); }
     }
     CAD.changed();

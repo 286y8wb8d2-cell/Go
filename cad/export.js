@@ -37,6 +37,8 @@
   }
 
   // 그리기용 선 목록으로 펼치기: [{pts:[[x,y]...], closed, color}] + 글자 [{x,y,size,text,angle,color}]
+  // 치수 문자 → DXF (Ø·±·°는 %%c·%%p·%%d, "<>"는 그대로 = 잰 값)
+  function dxfDimText(e) { return e.txt ? e.txt.replace(/Ø/g, "%%c").replace(/±/g, "%%p").replace(/°/g, "%%d") : ""; }
   function flatten(list, mono) {
     const lines = [], texts = [], fills = [];
     list.forEach(function (e) {
@@ -56,13 +58,13 @@
           fills.push({ pts: [p, [p[0] + s * ux * L - uy * w, p[1] + s * uy * L + ux * w], [p[0] + s * ux * L + uy * w, p[1] + s * uy * L - ux * w]], color: color });
         });
         const size = e.ts || Math.max(Math.min(g.len * 0.08, 10), 2.5);
-        const tw = CAD.fmt(g.len, e.dec).length * size * 0.6;
+        const label = CAD.dimLabel(e, CAD.fmt(g.len, e.dec)), tw = label.length * size * 0.6;
         const a = (g.angle * Math.PI) / 180;
         const off = size * 0.4;
         texts.push({
           x: g.mid[0] - Math.cos(a) * tw / 2 - Math.sin(a) * off,
           y: g.mid[1] - Math.sin(a) * tw / 2 + Math.cos(a) * off,
-          size: size, text: CAD.fmt(g.len, e.dec), angle: g.angle, color: color, dim: true, mid: g.mid, ts: e.ts,
+          size: size, text: label, angle: g.angle, color: color, dim: true, mid: g.mid, ts: e.ts,
         });
         return;
       }
@@ -531,10 +533,11 @@
           g(10, dg.b[0]); g(20, dg.b[1]); g(30, 0);
           g(11, m[0]); g(21, m[1]); g(31, 0);
           // "회전 치수"를 두 점 방향 각도로: 정렬 치수와 같고, 어느 프로그램에서나 같은 값으로 다시 그려짐
-          g(70, 32); g(1, "");
+          g(70, 32); g(1, dxfDimText(e));
           // 글자가 거꾸로 서지 않게 각도를 -90°~90° 쪽으로 (두 점 순서만 바꿈, 값은 같음)
           let an = (Math.atan2(e.y2 - e.y1, e.x2 - e.x1) * 180) / Math.PI, p1 = [e.x1, e.y1], p2 = [e.x2, e.y2];
-          if (an > 90.0001 || an <= -89.9999) { an = an > 0 ? an - 180 : an + 180; const t = p1; p1 = p2; p2 = t; }
+          if (typeof e.dang === "number") an = dg.angle; // 가로·세로 치수는 그 방향 그대로 (두 점은 실제 위치)
+          else if (an > 90.0001 || an <= -89.9999) { an = an > 0 ? an - 180 : an + 180; const t = p1; p1 = p2; p2 = t; }
           g(13, p1[0]); g(23, p1[1]); g(33, 0); g(14, p2[0]); g(24, p2[1]); g(34, 0);
           g(50, an);
         } else {
@@ -546,12 +549,12 @@
           if (e.type === "dimdia") {
             g(10, e.cx - e.r * ux); g(20, e.cy - e.r * uy); g(30, 0);
             g(11, tm[0]); g(21, tm[1]); g(31, 0);
-            g(70, 35); g(1, "");
+            g(70, 35); g(1, dxfDimText(e));
             g(15, far[0]); g(25, far[1]); g(35, 0);
           } else {
             g(10, e.cx); g(20, e.cy); g(30, 0);
             g(11, tm[0]); g(21, tm[1]); g(31, 0);
-            g(70, 36); g(1, "");
+            g(70, 36); g(1, dxfDimText(e));
             g(15, far[0]); g(25, far[1]); g(35, 0);
           }
           g(40, lead);
@@ -866,11 +869,16 @@
         if (kind === 0 || kind === 1) {
           const a = P(13), q = P(10);
           let b = P(14);
+          const dtx = String(val(d, 1, "") || "").replace(/\\P/g, " ").replace(/\{|\}/g, "").replace(/%%c/gi, "Ø").replace(/%%p/gi, "±").replace(/%%d/gi, "°");
+          if (dtx && dtx !== "<>") base.txt = dtx;
           if (kind === 0) {
-            // 회전(가로·세로) 치수: 그 방향으로 잰 길이가 되도록 둘째 점을 맞춤
-            const an = num(d, 50, 0) * D2R, ux = Math.cos(an), uy = Math.sin(an);
-            const tt = (b[0] - a[0]) * ux + (b[1] - a[1]) * uy;
-            if (Math.abs(tt) > 1e-9) b = [a[0] + ux * tt, a[1] + uy * tt];
+            // 회전(가로·세로) 치수: 두 점은 그대로, 방향 각도(dang)로 잰 길이
+            const an = num(d, 50, 0), r = an * D2R, nx = -Math.sin(r), ny = Math.cos(r);
+            const dir = (b[0] - a[0]) * Math.cos(r) + (b[1] - a[1]) * Math.sin(r), perp = (b[0] - a[0]) * nx + (b[1] - a[1]) * ny;
+            if (Math.abs(perp) > 1e-9 && Math.abs(dir) > 1e-9) {
+              sink.push(Object.assign(base, { type: "dim", x1: a[0], y1: a[1], x2: b[0], y2: b[1], dang: an, off: (q[0] - a[0]) * nx + (q[1] - a[1]) * ny }));
+              return;
+            }
           }
           const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
           const off = ((q[0] - a[0]) * -dy + (q[1] - a[1]) * dx) / len;
