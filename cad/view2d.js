@@ -192,8 +192,12 @@
       case "dimrad":
         drawRadDim(c, e, tS, scale);
         break;
+      case "image":
+        if (CAD.drawImageEnt && CAD.drawImageEnt(c, e, tS, scale, selected, o)) break;
+        drawPrims(c, e, tS, scale, selected, o && o.mono, o && o.bg);
+        break;
       default:
-        drawPrims(c, e, tS, scale, selected, o && o.mono);
+        drawPrims(c, e, tS, scale, selected, o && o.mono, o && o.bg);
     }
     c.setLineDash([]);
   }
@@ -232,12 +236,19 @@
     c.font = (e.ts ? Math.max(6, e.ts * scale) : 12) + "px -apple-system, sans-serif";
     c.textAlign = "center";
     c.textBaseline = "bottom";
-    c.fillText(CAD.dimLabel(e, CAD.fmt(g.len, e.dec)), 0, -3);
+    const dl = CAD.dimLabel(e, CAD.fmt(g.len, e.dec));
+    c.fillText(dl, 0, -3);
+    if (e.insp) { // 검사 치수: 글자 둘레에 둥근 테두리
+      const tw = c.measureText(dl).width, th = parseFloat(c.font) || 12;
+      c.beginPath(); c.lineWidth = 1;
+      if (c.roundRect) c.roundRect(-tw / 2 - th * 0.5, -3 - th * 1.05, tw + th, th * 1.25, th * 0.6); else c.rect(-tw / 2 - th * 0.5, -3 - th * 1.05, tw + th, th * 1.25);
+      c.stroke();
+    }
     c.restore();
   }
 
   // 새 도형(shapes.js): 선·칠·글자 조각으로 그림
-  function drawPrims(c, e, tS, scale, selected, mono) {
+  function drawPrims(c, e, tS, scale, selected, mono, bg) {
     const P = CAD.prims && CAD.prims(e);
     if (!P) return;
     const lw = c.lineWidth, dash = c.getLineDash(), col = c.strokeStyle;
@@ -255,6 +266,7 @@
     c.setLineDash([]);
     P.fills.forEach(function (f) {
       pc(f);
+      if (f.bg) { c.fillStyle = mono ? "#fff" : bg || "#1c1d22"; } // 가리기(WIPEOUT): 바탕색으로 칠함
       c.beginPath();
       (f.loops || [f.pts]).forEach(function (lp) {
         lp.forEach(function (q, i) { const a = tS(q[0], q[1]); if (i) c.lineTo(a[0], a[1]); else c.moveTo(a[0], a[1]); });
@@ -317,6 +329,7 @@
     if (!canvas) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     renderTo(ctx, W, H, view, { grid: opts.grid, limits: true, selection: S.selection });
+    if (CAD.overlay) { try { CAD.overlay(ctx, W, H); } catch (err) { /* 덧그림 실패는 무시 */ } }
     drawGrips();
     if (boxRect) {
       const a = boxRect.a, b = boxRect.b, cross = b[0] < a[0];
@@ -927,6 +940,9 @@
 
   // 치수는 "치수" 층이 있으면 거기에
   function dimLayer() {
+    const o = S.doc.dimLayer; // 리본 "치수 층": "*" = 현재 층, 이름 = 그 층
+    if (o === "*") return S.doc.current;
+    if (o && CAD.layerByName(o)) return o;
     return CAD.layerByName("치수") ? "치수" : S.doc.current;
   }
 
@@ -1082,6 +1098,7 @@
 
   function feedPoint(p, sx, sy) {
     const def = TOOLS[tool.name];
+    if (CAD.recordPoint && sx !== undefined) CAD.recordPoint(p);
     if (def.point) def.point(tool, p, sx, sy);
     setPrompt(tool.prompt);
     draw();
@@ -1097,6 +1114,9 @@
     const s = String(raw).trim();
     if (!s) { repeatOrConfirm(); return; }
     const up = s.toUpperCase();
+    if (CAD.recordInput) CAD.recordInput(s);
+    // 글자를 그대로 받는 도구 (하이퍼링크 주소·속성 값 등)
+    if (tool && tool.name !== "select" && !tool.picking && TOOLS[tool.name].text && TOOLS[tool.name].text(tool, s)) { setPrompt(tool.prompt); draw(); return; }
     if (boxPending) {
       const m = s.match(/^(@?)(-?[\d.]+)\s*,\s*(-?[\d.]+)$/);
       if (m) {
@@ -1155,6 +1175,13 @@
     message("이해하지 못했어요: " + s);
   }
   CAD.runInput = runInput;
+  // 도면 좌표 한 점을 누른 것처럼 (스크립트·동작 재생)
+  CAD.feedWorldPoint = function (p) {
+    if (!tool || tool.name === "select" || tool.picking) return false;
+    const q = toScreen(p[0], p[1]);
+    feedPoint(p, q[0], q[1]);
+    return true;
+  };
 
   function eraseSelection() {
     if (!S.selection.size) { message("지울 도형을 먼저 선택하세요"); return; }

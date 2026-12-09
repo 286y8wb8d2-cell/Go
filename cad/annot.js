@@ -221,12 +221,12 @@
   const prevAdd = CAD.add;
   CAD.add = function (src, noCheckpoint) {
     const tl = CAD.currentTool && CAD.currentTool();
-    if (src && ANNO_RE.test(src.type) && tl && tl.name !== "select" && !CAD.layerByName("치수") && S.doc.current === "0" && (!src.layer || src.layer === "0")) {
+    if (src && ANNO_RE.test(src.type) && tl && tl.name !== "select" && !CAD.layerByName("치수") && !S.doc.dimLayer && S.doc.current === "0" && (!src.layer || src.layer === "0")) {
       const l = CAD.addLayer("치수", "#00ffff");
       l.lw = 0.18; l.desc = "치수·지시선";
       src = Object.assign({}, src, { layer: "치수" });
     }
-    else if (src && ANNO_RE.test(src.type) && tl && tl.name !== "select" && !src.layer && CAD.layerByName("치수")) src = Object.assign({}, src, { layer: "치수" });
+    else if (src && ANNO_RE.test(src.type) && tl && tl.name !== "select" && !src.layer && !S.doc.dimLayer && CAD.layerByName("치수")) src = Object.assign({}, src, { layer: "치수" });
     return prevAdd(src, noCheckpoint);
   };
   function dimLayer() { return V.dimLayer(); }
@@ -650,6 +650,77 @@
     start: function () { setTimeout(function () { V.endTool(); openStyle(); }); return { name: "textstyle", prompt: "" }; },
   };
   CAD.showTextStyle = openStyle;
+
+
+  // ---------- 치수 검사·업데이트 ----------
+  function pickDims(name, label, alias, act) {
+    return {
+      label: label, alias: alias,
+      start: function () {
+        const t = { name: name, prompt: "치수를 고르고 확인 (Enter)" };
+        if (S.selection.size) t.pending = true; else t.picking = true;
+        return t;
+      },
+      afterPick: function () {
+        const list = V.selected().filter(function (e) { return /^dim/.test(e.type); });
+        if (!list.length) { msg("치수를 골라 주세요"); return false; }
+        CAD.checkpoint(); const r = act(list); S.selection.clear(); CAD.changed(); msg(r);
+        V.endTool();
+        return true;
+      },
+    };
+  }
+  T.diminspect = pickDims("diminspect", "검사 치수", ["DIMINSPECT", "검사치수"], function (list) {
+    const on = !list.every(function (e) { return e.insp; });
+    list.forEach(function (e) { if (on) e.insp = true; else delete e.insp; });
+    return "치수 " + list.length + "개 검사 표시 " + (on ? "켬 (꼭 재야 하는 치수)" : "끔");
+  });
+  T.dimupdate = pickDims("dimupdate", "치수 업데이트", ["DIMUPDATE", "-DIMSTYLE", "치수업데이트"], function (list) {
+    const st = S.doc.dimStyle || {};
+    list.forEach(function (e) { ["ts", "as", "dec"].forEach(function (k) { if (st[k] !== undefined) e[k] = st[k]; else delete e[k]; }); });
+    return "치수 " + list.length + "개를 지금 치수 스타일로 바꿨어요";
+  });
+
+  // ---------- 리본: 치수 층 · 글자 높이 · 문자 찾기 ----------
+  function fillDimLayer() {
+    const sel = document.getElementById("rb-dimlayer");
+    if (!sel || document.activeElement === sel) return;
+    const v = S.doc.dimLayer || "";
+    sel.innerHTML = '<option value="">자동 (치수 층)</option><option value="*">현재 층 사용</option>' +
+      S.doc.layers.map(function (l) { const n = l.name.replace(/[<>&"]/g, ""); return '<option value="' + n + '">' + n + "</option>"; }).join("");
+    sel.value = v;
+  }
+  function bindText() {
+    const dl = document.getElementById("rb-dimlayer");
+    if (dl) dl.addEventListener("change", function () { if (dl.value) S.doc.dimLayer = dl.value; else delete S.doc.dimLayer; CAD.changed(); msg("새 치수 층: " + (dl.value === "*" ? "현재 층" : dl.value || "자동(치수)")); dl.blur(); });
+    const th = document.getElementById("rb-th");
+    if (th) {
+      th.value = CAD.opts.textSize;
+      th.addEventListener("change", function () {
+        const h = Number(th.value);
+        if (!(h > 0)) { th.value = CAD.opts.textSize; return; }
+        CAD.opts.textSize = h;
+        try { localStorage.setItem("cad.textSize", String(h)); } catch (err) { /* */ }
+        const list = V.selected().filter(function (e) { return e.type === "text"; });
+        if (list.length) { CAD.checkpoint(); list.forEach(function (e) { e.size = h; }); CAD.changed(); msg("글자 " + list.length + "개 높이 " + CAD.fmt(h)); }
+        else msg("새 글자 높이: " + CAD.fmt(h));
+      });
+      document.addEventListener("cad-changed", function () { if (document.activeElement !== th) th.value = CAD.opts.textSize; });
+    }
+    const fi = document.getElementById("rb-find");
+    if (fi) fi.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      const list = CAD.findText(fi.value);
+      S.selection = new Set(list.map(function (e) { return e.id; }));
+      CAD.changed();
+      if (list.length) { let b = null; list.forEach(function (e) { const k = CAD.bbox(e); b = b ? [Math.min(b[0], k[0]), Math.min(b[1], k[1]), Math.max(b[2], k[2]), Math.max(b[3], k[3])] : k.slice(); }); zoomTo(b); }
+      msg(fi.value ? (list.length ? "'" + fi.value + "' " + list.length + "개 찾음" : "'" + fi.value + "'을 못 찾았어요") : "찾을 글자를 넣어 주세요");
+    });
+    fillDimLayer();
+    document.addEventListener("cad-changed", fillDimLayer);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindText); else bindText();
 
   // ---------- 리본: 치수 스타일 고르기 ----------
   const PRESETS = [

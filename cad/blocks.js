@@ -15,11 +15,17 @@
   function expand(e) {
     const b = blocks()[e.name];
     if (!b) return [];
-    const key = e.name + "|" + (b.ver || 0) + "|" + [e.x, e.y, e.s, e.rot, e.mx].join(",");
+    const key = e.name + "|" + (b.ver || 0) + "|" + [e.x, e.y, e.s, e.rot, e.mx].join(",") + "|" + (e.attrs ? JSON.stringify(e.attrs) : "");
     const hit = cache.get(e.id);
     if (hit && hit.key === key) return hit.list;
     const list = b.ents.map(function (c) {
-      const k = copy(c);
+      let k = copy(c);
+      // 블록 속성(ATTDEF): 넣을 때 적은 값(없으면 기본값)을 글자로
+      if (k.type === "attdef") {
+        const v = e.attrs && e.attrs[k.tag] !== undefined ? e.attrs[k.tag] : k.def || "";
+        k = { type: "text", x: k.x, y: k.y, size: k.size, text: String(v), color: k.color };
+        if (c.angle) k.angle = c.angle;
+      }
       k.layer = e.layer;
       if (e.mx < 0) CAD.mirror([k], 0, 0, 1, 0);
       if (e.s !== 1) CAD.scaleBy([k], 0, 0, e.s);
@@ -52,6 +58,10 @@
       if (!(e.s > 0)) e.s = 1;
       e.rot = e.rot || 0;
       e.mx = src.mx < 0 ? -1 : 1;
+      if (src.attrs && typeof src.attrs === "object") {
+        e.attrs = {};
+        Object.keys(src.attrs).slice(0, 50).forEach(function (k) { e.attrs[String(k).slice(0, 40)] = String(src.attrs[k] == null ? "" : src.attrs[k]).slice(0, 200); });
+      }
       if (src.frame) e.frame = { paper: String(src.frame.paper || "A3"), portrait: Boolean(src.frame.portrait) };
     },
     closed: function () { return false; },

@@ -167,11 +167,16 @@ window.CAD = window.CAD || {};
     // 오토캐드 도면 그대로: 도형마다 색·선 굵기(mm), 치수 글자·화살표 크기(mm)·소수 자리
     if (typeof src.color === "string" && /^#[0-9a-f]{6}$/i.test(src.color)) e.color = src.color.toLowerCase();
     if (Number(src.lw) > 0 && Number(src.lw) <= 3) e.lw = Number(src.lw);
+    // v29: 도형마다 선 종류(lt) · 그룹 번호(grp) · 하이퍼링크(url)
+    if (typeof src.lt === "string" && LINETYPES[src.lt]) e.lt = src.lt;
+    if (Number(src.grp) > 0) e.grp = Math.round(Number(src.grp));
+    if (typeof src.url === "string" && /^(https?:\/\/|mailto:)/i.test(src.url.trim())) e.url = src.url.trim().slice(0, 500);
     if (Number(src.ts) > 0) e.ts = Number(src.ts);
     if (Number(src.as) > 0) e.as = Number(src.as);
     if (src.dec !== undefined && src.dec !== null && src.dec !== "" && Number(src.dec) >= 0 && Number(src.dec) <= 8) e.dec = Math.round(Number(src.dec));
     // 치수: 가로·세로(회전) 치수의 방향 각도 dang(°), 치수 문자 바꾸기 txt ("<>" = 잰 값, 예: "Ø<> h7", "<>±0.1")
     if (e.type === "dim" && src.dang !== undefined && src.dang !== null && src.dang !== "" && isFinite(Number(src.dang))) e.dang = Number(src.dang);
+    if (/^dim/.test(e.type) && src.insp) e.insp = true; // 검사 치수(DIMINSPECT)
     if (/^dim/.test(e.type) && typeof src.txt === "string" && src.txt.trim() && src.txt.trim() !== "<>") e.txt = src.txt.slice(0, 120);
     e.layer = src.layer && layerByName(src.layer) ? src.layer : state.doc.current;
     return e;
@@ -216,6 +221,7 @@ window.CAD = window.CAD || {};
 
   const LINETYPES = { continuous: "실선", center: "중심선", hidden: "숨은선", dashed: "파선", phantom: "가상선", dot: "점선" };
   function layerLinetype(e) {
+    if (e.lt && LINETYPES[e.lt]) return e.lt; // 도형에 정한 선 종류가 먼저
     const l = layerByName(e.layer);
     return (l && LINETYPES[l.lt] && l.lt) || "continuous";
   }
@@ -426,7 +432,7 @@ window.CAD = window.CAD || {};
   // 치수선 모양: 측정 두 점 + 수직 방향으로 off만큼 띄운 선
   // 여러 줄 글자: 줄마다 아래로 1.6배 간격 (첫 줄 바닥이 기준점)
   const LINE_GAP = 1.6;
-  function textLines(e) { return String(e.text).split("\n"); }
+  function textLines(e) { const t = String(e.text); return (window.CAD && CAD.fieldText ? CAD.fieldText(t) : t).split("\n"); } // 필드({날짜} 등)는 그릴 때 바꿈
   function textBox(e) {
     const L = textLines(e), w = Math.max.apply(null, L.map(function (l) { return l.length; })) * e.size * 0.75, lo = -(L.length - 1) * e.size * LINE_GAP;
     const a = ((e.angle || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);

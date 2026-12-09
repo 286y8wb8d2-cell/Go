@@ -1259,9 +1259,153 @@ async function testCadAnnot(browser) {
   await page.close();
 }
 
+async function testCadAcad2(browser) {
+  const page = await newPage(browser, { viewport: { width: 1500, height: 900 } });
+  const errs = [];
+  page.on("pageerror", (e) => errs.push(e.message));
+  await page.goto(BASE.replace(/index\.html$/, "") + "cad/index.html");
+  await page.waitForTimeout(600);
+  // 리본: 오토캐드와 같은 7개 탭
+  const tabs = await page.evaluate(() => [...document.querySelectorAll("[data-rtab-btn]")].map((b) => b.textContent).join(","));
+  check("CAD v29: 리본 탭 7개", tabs === "홈,삽입,주석,파라메트릭,뷰,관리,출력", tabs);
+  const missing = await page.evaluate(() => [...document.querySelectorAll("[data-tooldup],[data-tool]")].map((b) => b.dataset.tool || b.dataset.tooldup).filter((n) => !CAD.TOOLS[n]));
+  check("CAD v29: 리본 단추마다 명령 있음", missing.length === 0, missing.join(","));
+  await page.evaluate(() => {
+    CAD.add({ type: "line", x1: 0, y1: 0, x2: 40, y2: 30 });
+    CAD.add({ type: "circle", cx: 100, cy: 0, r: 20 });
+    CAD.add({ type: "circle", cx: 160, cy: 40, r: 10 });
+    CAD.changed();
+    document.querySelector('[data-act="fit"]').click();
+    CAD.view.scale *= 0.7;
+    CAD.changed();
+  });
+  await page.waitForTimeout(150);
+  const at = async (x, y) => {
+    const p = await page.evaluate(([x, y]) => { const r = document.getElementById("cad-canvas").getBoundingClientRect(), s = CAD.toScreen(x, y); return [r.left + s[0], r.top + s[1]]; }, [x, y]);
+    await page.mouse.click(p[0], p[1]);
+    await page.waitForTimeout(60);
+  };
+  // 파라메트릭: 수평 맞추기 → 길이 50 그대로, 치수로 길이 80
+  await page.click('[data-rtab-btn="param"]');
+  await page.click('[data-tooldup="gchorizontal"]');
+  await at(20, 15);
+  const hz = await page.evaluate(() => { const e = CAD.state.doc.entities[0]; return [e.y1 === e.y2, Math.round(Math.hypot(e.x2 - e.x1, e.y2 - e.y1))]; });
+  check("CAD v29: 수평 맞추기", hz[0] && hz[1] === 50, JSON.stringify(hz));
+  await page.keyboard.press("Escape");
+  await page.click('[data-tooldup="gclength"]');
+  await page.evaluate(() => { const e = CAD.state.doc.entities[0]; window.__mid = [(e.x1 + e.x2) / 2, e.y1]; });
+  const mid = await page.evaluate(() => window.__mid);
+  await at(mid[0], mid[1]);
+  await page.evaluate(() => CAD.runInput("80"));
+  const len = await page.evaluate(() => { const e = CAD.state.doc.entities[0]; return Math.round(Math.hypot(e.x2 - e.x1, e.y2 - e.y1)); });
+  check("CAD v29: 치수로 길이 정하기", len === 80, String(len));
+  await page.keyboard.press("Escape");
+  // 동심: 큰 원 기준으로 작은 원 중심 맞추기
+  await page.click('[data-tooldup="gcconcentric"]');
+  await at(120, 0);
+  await at(170, 40);
+  const con = await page.evaluate(() => { const c = CAD.state.doc.entities[2]; return [c.cx, c.cy]; });
+  check("CAD v29: 동심 맞추기", con[0] === 100 && con[1] === 0, JSON.stringify(con));
+  await page.keyboard.press("Escape");
+  const r = await page.evaluate(() => {
+    const S = CAD.state, out = {};
+    // 계산기
+    out.calc = [CAD.calc("2*(3+4)^2"), CAD.calc("sqrt(16)+abs(-1)"), Math.round(CAD.calc("sin(30)") * 1000) / 1000];
+    // 빠른 선택
+    out.qsel = CAD.qselect({ type: "circle" }).length;
+    // 그룹: 원 두 개를 묶으면 하나만 눌러도 같이 골라짐
+    S.selection = new Set([S.doc.entities[1].id, S.doc.entities[2].id]);
+    CAD.setTool("group"); CAD.runInput("");
+    out.grp = S.doc.entities[1].grp && S.doc.entities[1].grp === S.doc.entities[2].grp;
+    CAD.setTool("select");
+    S.selection = new Set([S.doc.entities[1].id]); CAD.changed();
+    out.grpSel = S.selection.size;
+    S.selection = new Set(); CAD.changed();
+    // 도면층 끄기
+    CAD.addLayer("A");
+    S.doc.entities[0].layer = "A";
+    S.selection = new Set([S.doc.entities[0].id]);
+    CAD.setTool("layoff"); CAD.runInput("");
+    out.off = Boolean(CAD.layerByName("A").hidden);
+    CAD.setTool("layon");
+    // 블록 속성 → 넣기 → 데이터 추출
+    CAD.add({ type: "attdef", x: 0, y: 0, tag: "no", prompt: "번호", def: "1" });
+    const ad = S.doc.entities[S.doc.entities.length - 1];
+    out.tag = ad.tag;
+    CAD.defineBlock("BOLT", [ad, { type: "circle", cx: 0, cy: 0, r: 3 }], [0, 0], true);
+    out.attdefs = CAD.blockAttdefs("BOLT").length;
+    CAD.add({ type: "insert", name: "BOLT", x: 300, y: 0, attrs: { NO: "7" } });
+    CAD.add({ type: "insert", name: "BOLT", x: 320, y: 0, attrs: { NO: "7" } });
+    CAD.add({ type: "insert", name: "BOLT", x: 340, y: 0, attrs: { NO: "8" } });
+    const ex = CAD.extractData();
+    out.extract = ex.tags.join(",") + "|" + ex.rows.map((x) => x.at.NO + "x" + x.n).join(",");
+    // 필드
+    out.field = CAD.fieldText("{도형수}") === String(S.doc.entities.length);
+    // 하이퍼링크: https만
+    CAD.add({ type: "line", x1: 0, y1: 100, x2: 10, y2: 100, url: "https://example.com" });
+    CAD.add({ type: "line", x1: 0, y1: 110, x2: 10, y2: 110, url: "javascript:alert(1)" });
+    const n = S.doc.entities.length;
+    out.url = [S.doc.entities[n - 2].url, S.doc.entities[n - 1].url === undefined];
+    // 가리기·이미지(작은 JPEG) → PDF에 그림이 들어감
+    CAD.add({ type: "wipeout", pts: [[400, 0], [450, 0], [450, 30], [400, 30]] });
+    const cv = document.createElement("canvas"); cv.width = 8; cv.height = 4;
+    const g = cv.getContext("2d"); g.fillStyle = "#e34948"; g.fillRect(0, 0, 8, 4);
+    CAD.add({ type: "image", x: 500, y: 0, w: 80, h: 40, src: cv.toDataURL("image/jpeg", 0.8), pw: 8, ph: 4, name: "red" });
+    out.img = S.doc.entities.filter((e) => e.type === "image" || e.type === "wipeout").length;
+    // 이름 있는 뷰
+    CAD.saveView("전체");
+    const sc = CAD.view.scale;
+    CAD.view.scale = sc * 3; CAD.restoreView("전체");
+    out.view = Math.abs(CAD.view.scale - sc) < 1e-9;
+    // 스크립트: 선 하나
+    const before = S.doc.entities.length;
+    CAD.runScript("; 시험\nLINE\n0,-50\n60,-50\n\n");
+    const L = S.doc.entities[S.doc.entities.length - 1];
+    out.script = S.doc.entities.length === before + 1 && L.type === "line" && L.x2 === 60 && L.y2 === -50;
+    // 단축키 편집
+    out.alias = CAD.applyAliases("QQ=circle\n이상한줄").ok.length === 1 && CAD.TOOLS.circle.alias.indexOf("QQ") >= 0;
+    // 도면 검사·중복 정리
+    CAD.add({ type: "line", x1: 0, y1: -50, x2: 60, y2: -50 });
+    CAD.add({ type: "line", x1: 60, y1: -50, x2: 0, y2: -50 });
+    out.audit = CAD.audit().dup.length;
+    out.overkill = CAD.overkill();
+    // 도면층 변환
+    out.std = CAD.guessStdLayer("dimension");
+    return out;
+  });
+  await page.waitForTimeout(100);
+  r.on = await page.evaluate(() => !CAD.layerByName("A").hidden);
+  check("CAD v29: 계산기", JSON.stringify(r.calc) === "[98,5,0.5]", JSON.stringify(r.calc));
+  check("CAD v29: 빠른 선택", r.qsel === 2, String(r.qsel));
+  check("CAD v29: 그룹으로 같이 선택", r.grp && r.grpSel === 2, JSON.stringify([r.grp, r.grpSel]));
+  check("CAD v29: 도면층 끄기·켜기", r.off && r.on, JSON.stringify([r.off, r.on]));
+  check("CAD v29: 블록 속성·데이터 추출", r.tag === "NO" && r.attdefs === 1 && r.extract === "NO|7x2,8x1", JSON.stringify([r.tag, r.attdefs, r.extract]));
+  check("CAD v29: 필드·하이퍼링크", r.field && r.url[0] === "https://example.com" && r.url[1], JSON.stringify([r.field, r.url]));
+  check("CAD v29: 이미지·가리기 도형", r.img === 2, String(r.img));
+  check("CAD v29: 이름 있는 뷰", r.view);
+  check("CAD v29: 스크립트 실행", r.script);
+  check("CAD v29: 단축키 편집", r.alias);
+  check("CAD v29: 도면 검사·중복 정리", r.audit >= 2 && r.overkill >= 2, JSON.stringify([r.audit, r.overkill]));
+  check("CAD v29: 도면층 표준 이름 짐작", typeof r.std === "string" && r.std.length > 0, String(r.std));
+  const ex = await page.evaluate(() => {
+    const pdf = CAD.makePdf({ paper: "A4" });
+    let txt = ""; for (let i = 0; i < pdf.bytes.length; i++) txt += String.fromCharCode(pdf.bytes[i]);
+    return { pdfImg: /\/Subtype\s*\/Image/.test(txt), dxf: CAD.parseDxf(CAD.makeDxf()).entities.length > 5 };
+  });
+  check("CAD v29: PDF에 그림, DXF 내보내기", ex.pdfImg && ex.dxf, JSON.stringify(ex));
+  // 동작 기록 → 재생: 원 하나를 다시 그림
+  for (const s of ["ACTRECORD", "C", "700,0", "5", "ACTRECORD"]) { await page.evaluate((s) => CAD.runInput(s), s); await page.waitForTimeout(40); }
+  let rec = await page.evaluate(() => { const m = CAD.macro().length; const n = CAD.state.doc.entities.length; CAD.runInput("ACTPLAY"); return [m, n]; });
+  await page.waitForTimeout(80);
+  rec[1] = (await page.evaluate(() => CAD.state.doc.entities.length)) - rec[1];
+  check("CAD v29: 동작 기록·재생", rec[0] >= 3 && rec[1] === 1, JSON.stringify(rec));
+  check("CAD v29: 오류 없음", errs.length === 0, errs.join(" | "));
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testCadExtra, testCadSuggest, testCadAnnot, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testCadExtra, testCadSuggest, testCadAnnot, testCadAcad2, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

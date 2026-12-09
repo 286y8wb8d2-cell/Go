@@ -40,16 +40,22 @@
   // 치수 문자 → DXF (Ø·±·°는 %%c·%%p·%%d, "<>"는 그대로 = 잰 값)
   function dxfDimText(e) { return e.txt ? e.txt.replace(/Ø/g, "%%c").replace(/±/g, "%%p").replace(/°/g, "%%d") : ""; }
   function flatten(list, mono) {
-    const lines = [], texts = [], fills = [];
+    const lines = [], texts = [], fills = [], imgs = [];
     list.forEach(function (e) {
+      if (e.type === "image" && CAD.imageJpeg) { const j = CAD.imageJpeg(e); if (j) imgs.push(Object.assign({ e: e }, j)); }
       const color = paperColor(CAD.layerColor(e), mono);
       const elw = CAD.entityLw(e) || undefined;
       if (e.type === "text") { CAD.textRows(e).forEach(function (r) { texts.push({ x: r.x, y: r.y, size: e.size, text: r.text, angle: e.angle || 0, color: color }); }); return; }
       if (e.type === "dim") {
         const g = CAD.dimGeometry(e);
-        const ext = Math.sign(e.off || 1) * 2;
-        lines.push({ pts: [[e.x1, e.y1], [g.a[0] + g.nx * ext, g.a[1] + g.ny * ext]], color: color, thin: true });
-        lines.push({ pts: [[e.x2, e.y2], [g.b[0] + g.nx * ext, g.b[1] + g.ny * ext]], color: color, thin: true });
+        // 보조선: 도형에서 조금 띄우고(ISO 0.625) 치수선 너머로 조금 더(1.25)
+        const kk = e.ts ? e.ts / 2.5 : 1, exo = 0.625 * kk, exe = 1.25 * kk;
+        [[[e.x1, e.y1], g.a], [[e.x2, e.y2], g.b]].forEach(function (pq) {
+          const p = pq[0], q = pq[1], dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy);
+          if (d < 1e-9) return;
+          const ux = dx / d, uy = dy / d, sg = Math.min(exo, d * 0.5);
+          lines.push({ pts: [[p[0] + ux * sg, p[1] + uy * sg], [q[0] + ux * exe, q[1] + uy * exe]], color: color, thin: true });
+        });
         lines.push({ pts: [g.a, g.b], color: color, thin: true });
         const L = e.as || Math.min(g.len * 0.15, 3.5);
         const ux = (g.b[0] - g.a[0]) / (g.len || 1), uy = (g.b[1] - g.a[1]) / (g.len || 1);
@@ -64,7 +70,7 @@
         texts.push({
           x: g.mid[0] - Math.cos(a) * tw / 2 - Math.sin(a) * off,
           y: g.mid[1] - Math.sin(a) * tw / 2 + Math.cos(a) * off,
-          size: size, text: label, angle: g.angle, color: color, dim: true, mid: g.mid, ts: e.ts,
+          size: size, text: label, angle: g.angle, color: color, dim: true, mid: g.mid, ts: e.ts, insp: e.insp,
         });
         return;
       }
@@ -88,7 +94,7 @@
         const lt0 = CAD.layerLinetype(e);
         const pcol = function (x) { return x.color ? paperColor(x.color, mono) : color; };
         P.lines.forEach(function (l) { lines.push({ pts: l.pts, closed: l.closed, color: pcol(l), thin: l.thin, lt: l.geo ? lt0 : undefined, lw: l.thin ? undefined : elw }); });
-        P.fills.forEach(function (f) { fills.push({ pts: f.pts || f.loops[0], loops: f.loops, color: pcol(f) }); });
+        P.fills.forEach(function (f) { fills.push({ pts: f.pts || f.loops[0], loops: f.loops, color: f.bg ? [1, 1, 1] : pcol(f), bg: f.bg }); });
         P.texts.forEach(function (t) { texts.push(Object.assign({}, t, { color: pcol(t) })); });
         return;
       }
@@ -97,7 +103,7 @@
       if (e.type === "arc") { lines.push({ pts: CAD.outline(e, Math.max(8, Math.round(CAD.arcSweep(e) / 3))), color: color, lt: lt, lw: elw }); return; }
       lines.push({ pts: CAD.outline(e), closed: CAD.isClosed(e), color: color, lt: lt, lw: elw });
     });
-    return { lines: lines, texts: texts, fills: fills };
+    return { lines: lines, texts: texts, fills: fills, imgs: imgs };
   }
 
   // ---------- PDF ----------
@@ -189,6 +195,13 @@
   function drawFlat(flat, P, s, PT, images) {
     let c = "";
     const PDASH = { center: [8, 2, 1.5, 2], hidden: [3, 1.5], dashed: [6, 2.5], phantom: [8, 2, 1.5, 2, 1.5, 2], dot: [0.3, 1.5] }; // 종이 mm (KS/ISO 128 비슷하게)
+    // 부착한 그림(IMAGEATTACH): 맨 먼저 (선이 위에 오게)
+    (flat.imgs || []).forEach(function (im) {
+      const e = im.e, a = (e.rot || 0) * Math.PI / 180, o = P(e.x, e.y), u = P(e.x + Math.cos(a) * e.w, e.y + Math.sin(a) * e.w), v = P(e.x - Math.sin(a) * e.h, e.y + Math.cos(a) * e.h);
+      const name = "Im" + (images.length + 1);
+      images.push({ name: name, w: im.w, h: im.h, data: im.data });
+      c += "q " + (u[0] - o[0]).toFixed(3) + " " + (u[1] - o[1]).toFixed(3) + " " + (v[0] - o[0]).toFixed(3) + " " + (v[1] - o[1]).toFixed(3) + " " + o[0] + " " + o[1] + " cm /" + name + " Do Q\n";
+    });
     flat.lines.forEach(function (l) {
       const d = PDASH[l.lt];
       c += (d ? "[" + d.map(function (v) { return (v * PT).toFixed(2); }).join(" ") + "] 0 d " : "[] 0 d ");
@@ -213,6 +226,12 @@
         const px = Number(m[0]) + (-Math.cos(a) * tw / 2 - Math.sin(a) * size * 0.4) * PT;
         const py = Number(m[1]) + (-Math.sin(a) * tw / 2 + Math.cos(a) * size * 0.4) * PT;
         c += pdfText(t, [px.toFixed(2), py.toFixed(2)], size * PT, images);
+        if (t.insp) {
+          // 검사 치수: 글자를 둥근 테두리(여기서는 네모)로 감쌈
+          const pad = size * 0.3, bw = tw + 2 * pad, bh = size * 1.3, x0 = px - pad * PT * Math.cos(a) + pad * 0.3 * PT * Math.sin(a), y0 = py - pad * PT * Math.sin(a) - pad * 0.3 * PT * Math.cos(a);
+          const corner = function (u, v) { return (x0 + (u * Math.cos(a) - v * Math.sin(a)) * PT).toFixed(2) + " " + (y0 + (u * Math.sin(a) + v * Math.cos(a)) * PT).toFixed(2); };
+          c += t.color.map(function (v) { return v.toFixed(3); }).join(" ") + " RG 0.25 w " + corner(0, 0) + " m " + corner(bw, 0) + " l " + corner(bw, bh) + " l " + corner(0, bh) + " l h S\n";
+        }
         return;
       }
       if (t.rad) {
@@ -386,6 +405,7 @@
     const out = [];
     if (e.color) out.push([62, toAci(e.color)], [420, parseInt(e.color.slice(1), 16)]);
     if (e.lw) out.push([370, dxfLw(e.lw)]);
+    if (e.lt && DXF_LTYPES[e.lt]) out.push([6, DXF_LTYPES[e.lt][0]]);
     return out.length ? out : null;
   }
 
@@ -482,7 +502,7 @@
       });
       P.fills.forEach(function (f) {
         const q = f.pts;
-        if (!q || q.length < 3) return;
+        if (!q || q.length < 3 || f.bg) return; // 가리기는 R12에 없어서 테두리만
         const q3 = q[3] || q[2];
         g(0, "SOLID"); c8(f); g(10, q[0][0]); g(20, q[0][1]); g(30, zz); g(11, q[1][0]); g(21, q[1][1]); g(31, zz);
         g(12, q3[0]); g(22, q3[1]); g(32, zz); g(13, q[2][0]); g(23, q[2][1]); g(33, zz);
@@ -778,6 +798,8 @@
       else if (ci >= 1 && ci <= 255) { const hx = aciHex(ci); if (hx) base.color = hx; }
       const lwv = parseInt(val(d, 370, "-1"), 10);
       if (lwv > 0) base.lw = lwv / 100;
+      const ltn = String(val(d, 6, "")).toUpperCase(), LTE = { CENTER: "center", CENTER2: "center", HIDDEN: "hidden", HIDDEN2: "hidden", DASHED: "dashed", PHANTOM: "phantom", DASHDOT: "center", DOT: "dot", CONTINUOUS: "continuous" };
+      if (LTE[ltn]) base.lt = LTE[ltn];
       const h = num(d, 39, 0);
       if (h) base.height = Math.abs(h);
       const z = num(d, 30, 0);
