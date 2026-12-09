@@ -81,8 +81,8 @@ self.addEventListener("fetch", function (event) {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
 
-  // 운동 앱·CAD 앱은 건드리지 않음
-  if (url.origin === self.location.origin && (url.pathname.indexOf("/workout/") !== -1 || url.pathname.indexOf("/cad/") !== -1)) return;
+  // 운동 앱·CAD 앱·생산품질 대시보드는 건드리지 않음 (화면 저장 칸 "./"을 덮어쓰지 않게)
+  if (url.origin === self.location.origin && (url.pathname.indexOf("/workout/") !== -1 || url.pathname.indexOf("/cad/") !== -1 || url.pathname.indexOf("/factory/") !== -1)) return;
 
   // ① 화면: 인터넷 먼저 → 안 되면 저장해 둔 것
   if (request.mode === "navigate") {

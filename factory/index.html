@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ko" data-version="1">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>생산·품질 대시보드</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" sizes="180x180" href="../icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="../icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="생산품질">
+  <meta name="theme-color" content="#2a78d6">
+  <link rel="stylesheet" href="fq.css?v=1">
+</head>
+<body>
+  <header class="fq-top">
+    <div>
+      <h1>생산·품질 대시보드</h1>
+      <p id="fq-source" class="fq-source">데이터 없음</p>
+    </div>
+    <button type="button" id="fq-menu-btn" class="fq-icon-btn" aria-label="데이터 메뉴" aria-expanded="false">☰</button>
+  </header>
+
+  <!-- 데이터 메뉴: 불러오기·가짜 데이터·내보내기 -->
+  <section id="fq-menu" class="fq-card fq-menu" hidden>
+    <h2>데이터</h2>
+    <p class="fq-desc">엑셀 파일은 이 휴대폰 안에서만 읽어요. 어디에도 올라가지 않아요.</p>
+    <div class="fq-btn-grid">
+      <button type="button" id="fq-import-btn" class="fq-btn primary">엑셀 불러오기</button>
+      <button type="button" id="fq-fake-btn" class="fq-btn">가짜 데이터 만들기</button>
+      <button type="button" id="fq-sample-btn" class="fq-btn">예시 엑셀 불러오기</button>
+      <button type="button" id="fq-export-btn" class="fq-btn">엑셀로 내보내기</button>
+    </div>
+    <input type="file" id="fq-file" accept=".xlsx,.xls,.xlsm" hidden>
+    <p class="fq-desc">템플릿 받기: <a href="trap-qc-template.xlsx" download>빈 템플릿</a> · <a href="trap-qc-sample.xlsx" download>예시(가짜 데이터)</a> — 엑셀에서 넣고, 여기서 불러오면 돼요.</p>
+    <p id="fq-status" class="fq-status" aria-live="polite"></p>
+    <button type="button" id="fq-clear-btn" class="fq-btn danger small">이 기기의 데이터 지우기</button>
+  </section>
+
+  <nav class="fq-tabs" role="tablist" aria-label="메뉴">
+    <button type="button" class="fq-tab" data-view="home" role="tab">요약</button>
+    <button type="button" class="fq-tab" data-view="prod" role="tab">생산</button>
+    <button type="button" class="fq-tab" data-view="quality" role="tab">품질</button>
+    <button type="button" class="fq-tab" data-view="defect" role="tab">불량</button>
+    <button type="button" class="fq-tab" data-view="equip" role="tab">설비</button>
+    <button type="button" class="fq-tab" data-view="report" role="tab">보고서</button>
+  </nav>
+
+  <main>
+    <div id="fq-empty" class="fq-card fq-empty" hidden>
+      <h2>시작하기</h2>
+      <p>포집장치(트랩) 공장의 생산일보·검사·불량·설비보전 데이터로 수율, OEE, 관리도, 공정능력, 파레토, 보전 알림, 주간 보고서를 자동으로 만들어요.</p>
+      <button type="button" class="fq-btn primary" data-action="fake">가짜 데이터로 둘러보기</button>
+      <button type="button" class="fq-btn" data-action="menu">엑셀 불러오기</button>
+    </div>
+
+    <!-- 기간 고르기 (요약·생산·불량) -->
+    <div id="fq-range" class="fq-chips" role="group" aria-label="기간" hidden>
+      <button type="button" class="fq-chip" data-range="7">최근 1주</button>
+      <button type="button" class="fq-chip" data-range="28">4주</button>
+      <button type="button" class="fq-chip" data-range="all">전체</button>
+      <span id="fq-range-text" class="fq-range-text"></span>
+    </div>
+
+    <section class="fq-view" data-panel="home" hidden>
+      <div class="fq-card">
+        <h2>한눈에</h2>
+        <div id="fq-kpis" class="fq-kpis"></div>
+      </div>
+      <div class="fq-card">
+        <h2>지금 챙길 것 <span id="fq-alert-count" class="fq-badge"></span></h2>
+        <ul id="fq-alerts" class="fq-alerts"></ul>
+      </div>
+      <div class="fq-card">
+        <h2>날마다 수율</h2>
+        <svg id="fq-home-chart" class="fq-chart" viewBox="0 0 340 160" role="img" aria-label="날짜별 수율 그래프"></svg>
+      </div>
+    </section>
+
+    <section class="fq-view" data-panel="prod" hidden>
+      <div class="fq-card">
+        <h2>수율 · OEE 추이</h2>
+        <ul class="fq-legend"><li><i style="background:#2a78d6"></i>수율</li><li><i style="background:#eb6834"></i>OEE</li><li><i class="dash"></i>목표</li></ul>
+        <svg id="fq-prod-chart" class="fq-chart" viewBox="0 0 340 180" role="img" aria-label="날짜별 수율과 OEE"></svg>
+        <p class="fq-desc">OEE(설비종합효율) = 시간가동률 × 성능가동률 × 양품률</p>
+      </div>
+      <div class="fq-card">
+        <h2>설비별</h2>
+        <div class="fq-table-wrap"><table class="fq-table" id="fq-eq-table"></table></div>
+      </div>
+      <div class="fq-card">
+        <h2>비가동 사유</h2>
+        <div id="fq-down" class="fq-hbars"></div>
+      </div>
+    </section>
+
+    <section class="fq-view" data-panel="quality" hidden>
+      <div class="fq-card">
+        <div id="fq-items" class="fq-chips" role="group" aria-label="검사 항목"></div>
+        <div id="fq-spc-stats" class="fq-kpis small"></div>
+        <h3>X̄ 관리도 <small>(빨간 점 = 이상 신호)</small></h3>
+        <svg id="fq-xbar" class="fq-chart" viewBox="0 0 340 190" role="img" aria-label="X바 관리도"></svg>
+        <h3>R 관리도</h3>
+        <svg id="fq-rchart" class="fq-chart" viewBox="0 0 340 120" role="img" aria-label="R 관리도"></svg>
+        <p class="fq-desc">최근 30로트. 점을 누르면 그 로트의 값이 나와요.</p>
+        <p id="fq-spc-readout" class="fq-readout" aria-live="polite"></p>
+      </div>
+      <div class="fq-card">
+        <h2>분포와 규격</h2>
+        <svg id="fq-hist" class="fq-chart" viewBox="0 0 340 150" role="img" aria-label="측정값 분포"></svg>
+        <p class="fq-desc">막대 = 측정값 분포, 빨간 선 = 규격(LSL·USL), 파란 선 = 평균</p>
+      </div>
+      <div class="fq-card">
+        <h2>이상 신호 목록</h2>
+        <ul id="fq-violations" class="fq-list"></ul>
+        <details class="fq-help">
+          <summary>관리도 규칙이 뭐예요?</summary>
+          <ol>
+            <li><b>관리한계(3σ) 밖:</b> 우연이라면 1000번에 3번꼴. 특별한 원인이 있다는 강한 신호</li>
+            <li><b>연속 3점 중 2점이 2σ 밖:</b> 평균이 한쪽으로 옮겨 가는 중</li>
+            <li><b>연속 5점 중 4점이 1σ 밖:</b> 작은 치우침이 계속됨</li>
+            <li><b>연속 8점이 한쪽:</b> 공정 평균이 바뀜 (지그·자재·작업자 변경 등)</li>
+            <li><b>R이 관리한계 밖:</b> 로트 안의 산포(흩어짐)가 커짐</li>
+          </ol>
+          <p>관리한계는 지금 데이터 전체로 계산해요(엑셀 템플릿과 같게). 실무에서는 안정된 기간(20~25로트)으로 한계를 정해 고정하고, 그 뒤 데이터를 비교해요. 그래서 공정이 바뀌기 전 점들도 "한쪽 8점"으로 잡힐 수 있어요.</p>
+          <p>Cpk 1.33 이상 = 충분, 1.00~1.33 = 보통, 1.00 미만 = 부족. 관리도는 "공정이 안정한가", Cpk는 "규격을 맞출 능력이 있는가"를 봐요.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="fq-view" data-panel="defect" hidden>
+      <div class="fq-card">
+        <h2>불량 파레토</h2>
+        <svg id="fq-pareto" class="fq-chart" viewBox="0 0 340 200" role="img" aria-label="불량 파레토 차트"></svg>
+        <p id="fq-pareto-note" class="fq-desc"></p>
+      </div>
+      <div class="fq-card">
+        <h2>설비별 불량</h2>
+        <div id="fq-defect-eq" class="fq-hbars"></div>
+      </div>
+      <div class="fq-card">
+        <h2>조치 중인 불량</h2>
+        <ul id="fq-open" class="fq-list"></ul>
+      </div>
+    </section>
+
+    <section class="fq-view" data-panel="equip" hidden>
+      <div class="fq-card">
+        <h2>예방보전(PM) 일정</h2>
+        <ul id="fq-pm" class="fq-list"></ul>
+      </div>
+      <div class="fq-card">
+        <h2>고장 지표</h2>
+        <div class="fq-table-wrap"><table class="fq-table" id="fq-mtbf"></table></div>
+        <p class="fq-desc">MTBF = 고장 사이 평균 가동시간(클수록 좋음), MTTR = 평균 수리시간(작을수록 좋음)</p>
+      </div>
+      <div class="fq-card">
+        <h2>최근 보전 기록</h2>
+        <ul id="fq-maint-log" class="fq-list"></ul>
+      </div>
+    </section>
+
+    <section class="fq-view" data-panel="report" hidden>
+      <div class="fq-card fq-noprint">
+        <label for="fq-week">주</label>
+        <select id="fq-week" class="fq-select"></select>
+        <div class="fq-btn-grid">
+          <button type="button" id="fq-print-btn" class="fq-btn primary">인쇄 · PDF로 저장</button>
+          <button type="button" id="fq-copy-btn" class="fq-btn">글로 복사 (메신저용)</button>
+        </div>
+        <p id="fq-copy-status" class="fq-status" aria-live="polite"></p>
+      </div>
+      <article id="fq-report" class="fq-card fq-report"></article>
+    </section>
+  </main>
+
+  <footer class="fq-foot fq-noprint">
+    <a href="../">← 나의 자산</a> · 생산·품질 대시보드 v1 · 계산식은 엑셀 템플릿과 같아요
+  </footer>
+
+  <script src="fq-core.js?v=1"></script>
+  <script src="fq-ui.js?v=1"></script>
+</body>
+</html>

@@ -12,7 +12,7 @@
 - **개인 금융 정보(월급·대출·보유 수량·백업 파일)는 저장소에 절대 넣지 않는다.** 공개 저장소다.
   사용자 숫자가 필요하면 백업 형식 JSON을 임시 폴더에 만들어 파일로 전달하고, 앱의 "불러오기"로 넣게 한다.
   (형식: `{ "app": "household-ledger", "version": 1, "exportedAt": ..., "data": { "<localStorage 키>": ... } }` — 들어 있는 키만 덮어씀)
-- **파일을 고치면 버전을 올린다:** index.html의 모든 `?v=N`, `<html data-version="N">`, 푸터 "앱 버전 vN", version.json. (휴대폰 캐시 때문에 필수 — 지금 v50)
+- **파일을 고치면 버전을 올린다:** index.html의 모든 `?v=N`, `<html data-version="N">`, 푸터 "앱 버전 vN", version.json. (휴대폰 캐시 때문에 필수 — 지금 v51)
 - 모든 JS가 전역에서 이름을 같이 쓴다. 파일마다 접두어(asset~, crypto~, btc~, market~, budget~(budgetCard~, budgetCal~), dash~, history~, scenario~, sim~, backup~, lock~)를 지키고,
   커밋 전에 겹치는 이름이 없는지 확인한다:
   `for f in *.js; do grep -oE "^(function|const|let|var) [A-Za-z_$][A-Za-z0-9_$]*" "$f" | awk '{print $2}'; done | sort | uniq -d` (출력이 없어야 함)
@@ -28,6 +28,9 @@
   개인정보 때문에 내 종목만이 아니라 넓은 종목 목록을 받는다 (목록: `scripts/market-symbols.mjs`).
 - 빠른 시세: `.github/workflows/quotes.yml`이 평일 15분마다 시작해 2분마다 `scripts/fetch-quotes.mjs` → `quotes` 가지의 `quotes.json`. 앱(market.js)이 1분마다 확인해 합침.
 - 실시간 비트코인 시세는 거래소 WebSocket(업비트·빗썸·바이낸스·코인베이스).
+- **생산·품질 대시보드(`factory/`)**: 자산 앱과 따로인 작은 앱 (포집장치 트랩 공장 예시). 엑셀 템플릿은 `factory/make_template.py`로 만들고
+  (수식은 LibreOffice로 재계산해 오류 0 확인), 웹(`fq-core.js` 계산 · `fq-ui.js` 화면)은 같은 계산식을 씀 — 테스트가 엑셀 값과 웹 값을 비교함.
+  회사 데이터가 든 엑셀은 절대 저장소에 넣지 않는다. sw.js는 `/factory/`를 건드리지 않음 (workout·cad와 같이).
 - 아이폰 홈 화면 앱은 사파리와 저장 공간이 따로다 (홈 화면에 다시 추가하면 데이터가 비어 보임 → 내보내기/불러오기).
 
 ## 확인 방법

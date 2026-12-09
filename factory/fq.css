@@ -1,0 +1,146 @@
+/* 생산·품질 대시보드 — 휴대폰 먼저 (390px), 다크 모드는 기기 설정을 따름 */
+:root {
+  --bg: #f3f4f6;
+  --card: #ffffff;
+  --text: #1d2129;
+  --muted: #6b7280;
+  --border: #e3e5e8;
+  --accent: #2a78d6;
+  --bad: #e34948;
+  --warn: #eda100;
+  --good: #1baf7a;
+  --grid: #e8eaed;
+  --bad-bg: #fde8e8;
+  --warn-bg: #fff4d6;
+  --good-bg: #e2f6ed;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16171b;
+    --card: #1f2126;
+    --text: #e8eaed;
+    --muted: #9aa0a8;
+    --border: #2e333b;
+    --grid: #2c3037;
+    --bad-bg: #3b2224;
+    --warn-bg: #3a3220;
+    --good-bg: #1d3329;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  padding: env(safe-area-inset-top) 12px calc(24px + env(safe-area-inset-bottom));
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  word-break: keep-all;
+  -webkit-text-size-adjust: 100%;
+}
+h1 { margin: 0; font-size: 1.25rem; }
+h2 { margin: 0 0 10px; font-size: 1.05rem; display: flex; align-items: center; gap: 8px; }
+h3 { margin: 14px 0 4px; font-size: 0.95rem; }
+h3 small { color: var(--muted); font-weight: normal; }
+a { color: var(--accent); }
+
+.fq-top { display: flex; justify-content: space-between; align-items: center; padding: 14px 2px 10px; }
+.fq-source { margin: 2px 0 0; font-size: 0.8rem; color: var(--muted); }
+.fq-icon-btn { width: 42px; height: 42px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--text); font-size: 1.2rem; }
+
+.fq-card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
+.fq-desc { margin: 8px 0 0; font-size: 0.8rem; color: var(--muted); }
+.fq-status { margin: 8px 0; font-size: 0.85rem; min-height: 1em; }
+.fq-status:empty { display: none; }
+
+.fq-btn { display: inline-block; padding: 11px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--text); font-size: 0.92rem; font-weight: 600; cursor: pointer; }
+.fq-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.fq-btn.danger { color: var(--bad); }
+.fq-btn.small { padding: 8px 12px; font-size: 0.82rem; margin-top: 6px; }
+.fq-btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.fq-empty .fq-btn { margin: 8px 6px 0 0; }
+
+.fq-tabs { display: flex; gap: 5px; overflow-x: auto; padding: 2px 0 10px; scrollbar-width: none; position: sticky; top: 0; z-index: 5; background: var(--bg); }
+.fq-tabs::-webkit-scrollbar { display: none; }
+.fq-tab { flex: 1 0 auto; padding: 8px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: var(--text); font-size: 0.86rem; }
+.fq-tab.active { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 700; }
+
+.fq-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.fq-chip { padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: var(--text); font-size: 0.85rem; }
+.fq-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+.fq-range-text { font-size: 0.78rem; color: var(--muted); }
+
+.fq-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fq-kpis.small { grid-template-columns: repeat(4, 1fr); margin: 4px 0 6px; }
+.fq-kpi { padding: 10px; border-radius: 12px; background: var(--bg); min-width: 0; }
+.fq-kpi p { margin: 0; font-size: 0.75rem; color: var(--muted); }
+.fq-kpi strong { display: block; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.fq-kpis.small strong { font-size: 1rem; }
+.fq-kpi small { font-size: 0.72rem; color: var(--muted); }
+.fq-kpi.bad { background: var(--bad-bg); }
+.fq-kpi.warn { background: var(--warn-bg); }
+.fq-kpi.good { background: var(--good-bg); }
+.fq-delta.up { color: var(--good); }
+.fq-delta.down { color: var(--bad); }
+
+.fq-badge { display: inline-block; min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 0.75rem; text-align: center; }
+.fq-badge:empty { display: none; }
+.fq-alerts, .fq-list { margin: 0; padding: 0; list-style: none; }
+.fq-alerts li { display: flex; gap: 8px; align-items: flex-start; padding: 10px; border-radius: 10px; margin-bottom: 6px; background: var(--bg); font-size: 0.88rem; cursor: pointer; }
+.fq-alerts li.l3 { background: var(--bad-bg); }
+.fq-alerts li.l2 { background: var(--warn-bg); }
+.fq-alerts .tag { flex: 0 0 auto; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.72rem; color: var(--muted); background: var(--card); }
+.fq-alerts .ok { cursor: default; background: var(--good-bg); }
+.fq-list li { padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 0.88rem; }
+.fq-list li:last-child { border-bottom: 0; }
+.fq-list .sub { display: block; font-size: 0.78rem; color: var(--muted); }
+.fq-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; margin-left: 4px; }
+.fq-pill.bad { background: var(--bad-bg); color: var(--bad); }
+.fq-pill.warn { background: var(--warn-bg); color: #a06d00; }
+.fq-pill.good { background: var(--good-bg); color: var(--good); }
+
+.fq-legend { display: flex; gap: 14px; margin: 0 0 4px; padding: 0; list-style: none; font-size: 0.78rem; color: var(--muted); }
+.fq-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.fq-legend i.dash { background: repeating-linear-gradient(90deg, var(--muted) 0 4px, transparent 4px 7px); }
+
+.fq-chart { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.fq-chart text { font-size: 9px; fill: var(--muted); font-family: inherit; }
+.fq-chart .grid { stroke: var(--grid); stroke-width: 1; }
+.fq-chart .zone { fill: var(--accent); opacity: 0.06; }
+.fq-readout { min-height: 1.4em; margin: 6px 0 0; font-size: 0.85rem; }
+
+.fq-table-wrap { overflow-x: auto; }
+.fq-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.fq-table th, .fq-table td { padding: 7px 4px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+.fq-table th:first-child, .fq-table td:first-child { text-align: left; }
+.fq-table th { color: var(--muted); font-weight: 600; font-size: 0.75rem; }
+.fq-table td.bad { color: var(--bad); font-weight: 700; }
+
+.fq-hbars .row { display: grid; grid-template-columns: 6.5em 1fr 4.5em; align-items: center; gap: 8px; margin: 6px 0; font-size: 0.84rem; }
+.fq-hbars .bar { height: 10px; border-radius: 5px; background: var(--bg); overflow: hidden; }
+.fq-hbars .bar span { display: block; height: 100%; border-radius: 5px; }
+.fq-hbars .val { text-align: right; font-variant-numeric: tabular-nums; }
+
+.fq-select { display: block; width: 100%; margin: 4px 0; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); font-size: 0.95rem; }
+.fq-help { margin-top: 10px; font-size: 0.85rem; }
+.fq-help summary { cursor: pointer; color: var(--accent); }
+.fq-help ol { padding-left: 1.2em; }
+
+.fq-report h2 { font-size: 1.15rem; }
+.fq-report h3 { border-left: 4px solid var(--accent); padding-left: 8px; margin-top: 18px; }
+.fq-report table { margin-top: 4px; }
+.fq-report ol { padding-left: 1.3em; margin: 6px 0; font-size: 0.9rem; }
+.fq-report .meta { font-size: 0.8rem; color: var(--muted); margin: 0; }
+
+.fq-foot { margin-top: 18px; text-align: center; font-size: 0.78rem; color: var(--muted); }
+
+/* 인쇄: 보고서만 A4에 */
+@media print {
+  body { background: #fff; color: #000; padding: 0; }
+  .fq-top, .fq-tabs, .fq-noprint, #fq-menu, #fq-range, .fq-view:not([data-panel="report"]) { display: none !important; }
+  .fq-view[data-panel="report"] { display: block !important; }
+  .fq-card { box-shadow: none; padding: 0; }
+  .fq-report { --muted: #555; --border: #ccc; --accent: #2a78d6; }
+}

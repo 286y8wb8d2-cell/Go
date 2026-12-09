@@ -24,7 +24,7 @@ jobs:
           node-version: 20
       - name: 테스트 도구 설치 (Playwright + 크로미움)
         run: |
-          npm install --no-save playwright@1.56.1
+          npm install --no-save playwright@1.56.1 xlsx@0.18.5 # xlsx: 생산·품질 대시보드 테스트용 엑셀 읽기 도구
           npx playwright install --with-deps chromium
       - name: 앱 띄우고 테스트
         run: |

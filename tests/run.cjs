@@ -226,6 +226,76 @@ async function testEnvelope(browser) {
 }
 
 // ---------------------------------------------
+// 3-3. 생산·품질 대시보드 (factory/): 가짜 데이터, 엑셀 예시와 같은 숫자, 관리도 규칙, 보고서, 내보내기
+// 엑셀 읽기 도구(SheetJS)는 설치돼 있으면 그 파일로, 없으면 인터넷(cdnjs)에서
+// ---------------------------------------------
+function sheetJsPath() {
+  const list = [process.env.SHEETJS_PATH];
+  try { list.push(require.resolve("xlsx/dist/xlsx.full.min.js")); } catch (e) { /* 설치 안 됨 */ }
+  return list.find((p) => p && fs.existsSync(p));
+}
+async function testFactory(browser) {
+  const page = await newPage(browser);
+  const sj = sheetJsPath();
+  if (sj) await page.route("https://cdnjs.cloudflare.com/**", (r) => r.fulfill({ status: 200, contentType: "application/javascript", body: fs.readFileSync(sj, "utf8") }));
+  await page.goto(BASE.replace(/index\.html$/, "") + "factory/index.html");
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  check("공장: 처음엔 시작 안내", await page.isVisible("#fq-empty"));
+  await page.click('[data-action="fake"]');
+  const alerts = await page.$$eval("#fq-alerts li", (l) => l.map((x) => x.textContent));
+  check("공장: 가짜 데이터 → 알림 (관리도·PM·수율)", alerts.some((t) => /비드 높이.*관리도 이상/.test(t)) && alerts.some((t) => /누설검사기.*PM이 \d+일 지났/.test(t)) && alerts.some((t) => /용접기 2호.*수율/.test(t)), alerts.join(" / "));
+  // 관리도 규칙: 직접 만든 숫자로 (한쪽 8점, 3σ 밖), 한쪽 규격 Cpk
+  const rules = await page.evaluate(() => {
+    const base = { equip: [{ code: "E", name: "E", planMin: 480, ct: 1, pmDays: 0 }], items: [{ code: "A", name: "A", lsl: null, usl: 10 }], types: [], targets: { yield: 0.9, oee: 0.8 }, prod: [], defects: [], maint: [] };
+    const xs = [0, 0.2, -0.2, 0.1, -0.1, 0, 0.2, -0.2, 0.1, -0.1, 0.3, 0.35, 0.3, 0.32, 0.31, 0.34, 0.33, 0.36, 3];
+    base.insp = xs.map((m, i) => ({ date: "2026-01-" + String(i + 1).padStart(2, "0"), lot: "L" + i, item: "A", x: [m - 0.1, m, m + 0.1, m - 0.05, m + 0.05] }));
+    const q = FQ.spc(base, "A");
+    return { last: q.groups[18].rules, run8: q.groups[17].rules, cp: q.cp, cpk: q.cpk !== null && Math.abs(q.cpk - (10 - q.cl) / (3 * q.sigma)) < 1e-9 };
+  });
+  check("공장: 관리도 규칙 (3σ 밖·한쪽 8점)·한쪽 규격 Cpk", rules.last.includes(1) && rules.run8.includes(4) && rules.cp === null && rules.cpk, JSON.stringify(rules));
+  // 예시 엑셀 불러오기 → 엑셀이 계산해 둔 값(대시보드·공정능력 시트)과 같은지
+  await page.click("#fq-menu-btn");
+  await page.click("#fq-sample-btn");
+  await page.waitForFunction(() => /예시 엑셀|못했/.test(document.getElementById("fq-status").textContent), null, { timeout: 15000 });
+  const cmp = await page.evaluate(async () => {
+    const XLSX = await FQ.loadSheetJs();
+    const wb = XLSX.read(await (await fetch("trap-qc-sample.xlsx")).arrayBuffer(), { type: "array" });
+    const ws = wb.Sheets["대시보드"], cap = wb.Sheets["공정능력"];
+    const day = (c) => new Date(Math.round((ws[c].v - 25569) * 86400000)).toISOString().slice(0, 10);
+    const d = FQUI.getData();
+    const range = { from: day("C4"), to: day("C5") };
+    const s = FQ.summary(d, range);
+    const close = (a, b) => Math.abs(a - b) < 1e-6;
+    const items = [4, 5, 6].map((r) => close(FQ.spc(d, cap["A" + r].v).cpk, cap["N" + r].v));
+    const par = FQ.pareto(d, range)[0];
+    return { made: s.made === ws.C10.v, yld: close(s.yield, ws.C13.v), oee: close(s.oee, ws.C14.v), cpk: items.every(Boolean), top: par.type === ws.C36.v && par.qty === ws.D36.v, status: document.getElementById("fq-status").textContent };
+  });
+  check("공장: 엑셀 예시와 숫자가 같음 (생산·수율·OEE·Cpk·파레토)", cmp.made && cmp.yld && cmp.oee && cmp.cpk && cmp.top, JSON.stringify(cmp));
+  // 모든 화면: 넘침 없음, 보고서
+  const overflow = [];
+  for (const v of ["home", "prod", "quality", "defect", "equip", "report"]) {
+    await page.click(`.fq-tab[data-view="${v}"]`);
+    await page.waitForTimeout(150);
+    const w = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (w > 390) overflow.push(v + "=" + w);
+  }
+  check("공장: 모든 화면 넘침 없음", overflow.length === 0, overflow.join(","));
+  const rep = await page.evaluate(() => { const d = FQUI.getData(); return FQ.reportText(d, FQ.report(d, document.getElementById("fq-week").value)); });
+  check("공장: 주간 보고서 글 (생산·품질·불량·할 일)", /■ 생산[\s\S]*■ 품질[\s\S]*■ 불량 TOP 3[\s\S]*■ 다음 주 할 일/.test(rep) && (await page.$$("#fq-report table")).length >= 3, rep.slice(0, 80));
+  // 내보내기 → 다시 읽기: 줄 수가 같음
+  const round = await page.evaluate(async () => {
+    const XLSX = await FQ.loadSheetJs();
+    const d = FQUI.getData();
+    const back = FQ.parseWorkbook(XLSX, XLSX.read(await FQ.exportWorkbook(d), { type: "array" }), "x");
+    return [back.prod.length === d.prod.length, back.insp.length === d.insp.length, back.defects.length === d.defects.length, back.maint.length === d.maint.length, back.equip.length === d.equip.length, back.targets.oee === d.targets.oee];
+  });
+  check("공장: 엑셀로 내보내고 다시 읽기", round.every(Boolean), JSON.stringify(round));
+  check("공장: 오류 없음", page.errors.length === 0, page.errors.join(" | "));
+  await page.context().close();
+}
+
+// ---------------------------------------------
 // 4. 비트코인 매수 기록 → 평균 매입가, 보유 코인 잠금
 // ---------------------------------------------
 async function testTrades(browser) {
@@ -1337,7 +1407,7 @@ async function testCadAnnot(browser) {
 
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testBench, testEnvelope, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testCadExtra, testCadSuggest, testCadAnnot, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testBench, testEnvelope, testFactory, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testCadExtra, testCadSuggest, testCadAnnot, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {
