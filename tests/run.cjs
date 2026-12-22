@@ -1403,9 +1403,37 @@ async function testCadAcad2(browser) {
   await page.close();
 }
 
+// 그냥 이거 (meal/): 메뉴 고르기 → 이유로 바꾸기 → 둘 중 하나 → 저장, 장보기, 알레르기 거르기
+async function testMeal(browser) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  // 웹 글꼴은 테스트에 필요 없음
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on("pageerror", (e) => errs.push(e.message));
+  await page.goto("http://localhost:8765/meal/");
+  for (let i = 0; i < 3; i++) await page.click('[data-a=rej][data-v=meh]');
+  const two = await page.locator(".duo button").count();
+  await page.click(".duo button");
+  const name = await page.textContent("#now h2");
+  await page.reload();
+  check("메뉴: 세 번 바꾸면 둘 중 하나, 정한 메뉴 저장", two === 2 && (await page.textContent("#now h2")) === name, name);
+  await page.click("nav [data-v=taste]");
+  await page.click('[data-a=avoid][data-v="난"]');
+  await page.click('[data-a=avoid][data-v="밀"]');
+  await page.click("nav [data-v=week]");
+  const leak = await page.evaluate(() => [...document.querySelectorAll(".days .n")].map((b) => BY[b.dataset.v]).filter((d) => d.has.has("난") || d.has.has("밀")).map((d) => d.id));
+  const days = await page.locator(".days .n").count();
+  check("메뉴: 7일 계획에서 못 먹는 것 빼기", days === 7 && leak.length === 0, days + " " + leak.join());
+  await page.click("[data-a=weekcart]");
+  check("메뉴: 장보기에 합치기", (await page.locator(".shop input[type=checkbox]").count()) > 5);
+  check("메뉴: 오류 없음", errs.length === 0, errs.join(" | "));
+  await ctx.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testCadExtra, testCadSuggest, testCadAnnot, testCadAcad2, testOffline];
+  const tests = [testAllTabs, testHome, testCard, testTrades, testLock, testQuotes, testMisc, testWorkoutMonthly, testCad, testCadV7, testCadDxf, testCadFiles, testCadDesktop, testCadStyles, testCadDwg, testCadLayers, testCadDrawings, testCadParts, testCadDetail, testCadShare, testCadDims, testCadTextTable, testCadExtra, testCadSuggest, testCadAnnot, testCadAcad2, testMeal, testOffline];
   for (const test of tests) {
     console.log("▶ " + test.name);
     try {

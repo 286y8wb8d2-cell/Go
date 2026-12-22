@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>그냥 이거</title>
+<meta name="claude:search" content="오늘 뭐 먹을지 대신 정해 주는 한국어 앱. 메뉴를 딱 하나만 보여 주고, 싫은 이유를 누르면 그 이유로 후보를 줄여 다시 고른다. 7일 저녁 계획, 합쳐진 장보기 목록, 레시피, 알레르기와 입맛 설정이 있다. 노란 바탕에 위에서 내려다본 음식 그림. Meal picker, what to eat, dinner decider, meal planner, grocery list.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="그냥 이거">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffcb2e,#2e2406);--ink:light-dark(#21180a,#fff1c4);--soft:light-dark(#5b430a,#d9c17b);
+--paper:light-dark(#ffffff,#1c1604);--line:light-dark(#e9dfc4,#4a3c12);--chip:light-dark(#ffe38c,#4a3a0c);
+--red:light-dark(#d3270f,#e2391f);--onred:#fff;--redtext:light-dark(#c2220c,#ff8a70);--shade:light-dark(#e0a700,#1a1402)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent;word-break:keep-all;overflow-wrap:anywhere}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;border:0;background:none;cursor:pointer;padding:0 14px;border-radius:12px;touch-action:manipulation}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+h1,h2,h3,p,ul,ol{margin:0;padding:0}ul,ol{list-style:none}
+h1,h2,.big{font-family:"Black Han Sans","IBM Plex Sans KR","Apple SD Gothic Neo",sans-serif;font-weight:400;line-height:1.08}
+#app{min-height:100%;display:flex;flex-direction:column;padding-bottom:calc(66px + env(safe-area-inset-bottom,0px))}
+header{display:flex;align-items:center;gap:8px;max-width:1080px;width:100%;margin:0 auto;padding:calc(8px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 4px max(16px,env(safe-area-inset-left,0px))}
+header h1{font-size:22px;flex:1}
+nav{position:fixed;z-index:5;inset:auto 0 0 0;background:var(--paper);border-top:2px solid var(--ink);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:4px 6px calc(4px + env(safe-area-inset-bottom,0px))}
+nav button{min-height:52px;padding:0 4px;font-weight:700;color:var(--soft)}
+nav button[aria-current=page]{background:var(--bg);color:var(--ink)}
+nav i{font-style:normal;color:var(--redtext);margin-left:3px}
+main{flex:1;width:100%;display:flex;flex-direction:column}
+.wrap{max-width:1080px;width:100%;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.seg{display:inline-flex;background:var(--chip);border-radius:14px;padding:3px}
+.seg button{padding:0 13px;font-weight:700;color:var(--soft)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.between{justify-content:space-between}
+.go{background:var(--red);color:var(--onred);font-weight:700;font-size:18px;min-height:56px;padding:0 22px;border-radius:16px}
+.go.wide{width:100%}
+.dark{background:var(--ink);color:var(--bg);font-weight:700}
+.line{border:2px solid var(--ink);font-weight:700}
+.chip{background:var(--chip);font-weight:500;border-radius:22px;padding:0 15px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.link{text-decoration:underline;text-underline-offset:4px;padding:0 6px;font-weight:500}
+.small{font-size:14px;color:var(--soft)}
+#now{flex:1;display:flex;flex-direction:column;gap:12px;padding-top:4px;padding-bottom:20px}
+#now .art{align-self:center;width:min(100%,clamp(230px,40vh,400px))}
+#now .art svg,.duo svg{display:block;width:100%;height:auto}
+#now h2{font-size:clamp(40px,12vw,64px)}
+.say{display:grid;gap:12px}
+.why{font-weight:500}
+.rate{background:var(--paper);border-radius:16px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.rate span{flex:1 1 170px}
+.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.duo button{background:var(--paper);border-radius:22px;padding:8px 8px 16px;display:block}
+.duo b{display:block;font-size:22px}
+@media(prefers-reduced-motion:no-preference){.drop{animation:drop .32s cubic-bezier(.2,.9,.3,1.2)}@keyframes drop{from{transform:translateY(-26px) rotate(-7deg);opacity:0}}}
+.head{padding-block:10px 20px;display:grid;gap:12px}
+.head h2{font-size:clamp(34px,9vw,50px)}
+.sheetbg{background:var(--paper);flex:1;padding-block:8px 28px}
+.days li{display:grid;grid-template-columns:46px 62px minmax(0,1fr) auto;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}
+.days .d{font-weight:700;line-height:1.2}.days .d small{display:block;font-weight:400;font-size:13px;color:var(--soft)}
+.days svg{display:block;width:62px;height:62px}
+.days .n{text-align:left;padding:4px 0;border-radius:8px}
+.days .n b{display:block;font-size:18px;line-height:1.25}
+.days .off{color:var(--soft)}
+.ic{padding:0;width:44px;display:inline-grid;place-items:center;border-radius:50%}
+.ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ic[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.acts{display:flex}
+.grid{display:grid;gap:0 40px}
+.sec{padding-top:20px}.sec h3{font-size:18px;margin-bottom:8px}
+.shop label{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:48px;border-bottom:1px solid var(--line);cursor:pointer}
+input[type=checkbox]{appearance:none;width:26px;height:26px;border:2px solid var(--ink);border-radius:8px;margin:0;display:grid;place-items:center;cursor:pointer}
+input[type=checkbox]:checked{background:var(--ink)}
+input[type=checkbox]:checked::after{content:"";width:12px;height:6px;border:solid var(--paper);border-width:0 0 3px 3px;transform:translateY(-2px) rotate(-45deg)}
+label:has(:checked)>span{text-decoration:line-through;color:var(--soft)}
+.qty{font-variant-numeric:tabular-nums;font-weight:700}
+input[type=text],select{min-height:48px;border:2px solid var(--ink);border-radius:12px;background:var(--paper);padding:0 12px;font-size:16px;width:100%}
+form{display:flex;gap:8px}form button{flex:none}
+.empty{padding:36px 0;display:grid;gap:14px;justify-items:start;max-width:34em}
+.step{display:inline-flex;align-items:center;border:2px solid var(--ink);border-radius:14px}
+.step output{min-width:52px;text-align:center;font-weight:700}
+.log li{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0}
+.log span{flex:1 1 150px}
+dialog{border:0;padding:0;margin:auto auto 0;width:min(100%,620px);max-width:100%;max-height:92%;border-radius:24px 24px 0 0;background:var(--paper);color:var(--ink);overflow:auto;overscroll-behavior:contain}
+dialog::backdrop{background:#0009}
+.dh{position:sticky;top:0;z-index:1;background:var(--paper);display:flex;align-items:center;gap:8px;padding:12px 8px 8px 20px}
+.dh h2{flex:1;font-size:30px}
+.db{padding:0 20px calc(24px + env(safe-area-inset-bottom,0px));display:grid;gap:16px}
+.ings{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 24px}
+.ings li{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:7px 0}
+.steps{counter-reset:s;display:grid;gap:4px}
+.steps button{counter-increment:s;width:100%;display:grid;grid-template-columns:34px minmax(0,1fr);text-align:left;padding:10px 0;font-size:17px;border-radius:8px}
+.steps button::before{content:counter(s);font:26px/1 "Black Han Sans",sans-serif;color:var(--redtext)}
+.steps button[aria-pressed=true]{color:var(--soft);text-decoration:line-through}
+.maps{display:grid;gap:8px}.maps a{display:flex;align-items:center;justify-content:center;min-height:52px;border:2px solid var(--ink);border-radius:14px;font-weight:700;color:inherit;text-decoration:none;text-align:center;padding:6px}
+#toast{position:fixed;z-index:9;left:50%;transform:translateX(-50%);bottom:calc(82px + env(safe-area-inset-bottom,0px));width:max-content;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);border-radius:16px;padding:4px 6px 4px 18px;display:flex;align-items:center;gap:8px;min-height:52px;font-weight:500}
+#toast button{color:inherit;text-decoration:underline;text-underline-offset:4px;font-weight:700;flex:none}
+@media(min-width:760px){
+ #app{padding-bottom:0}
+ nav{position:static;order:0;border:0;background:none;padding:0;display:flex;max-width:1080px;width:100%;margin:0 auto;padding-inline:10px}
+ nav button{min-height:44px;padding:0 16px}nav button[aria-current=page]{background:var(--ink);color:var(--bg)}
+ #now.one{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto 1fr;gap:16px 36px}
+ #now.one>.row,#now.one>.rate{grid-column:1/-1}#now.one .art{width:100%;max-width:500px;align-self:center;justify-self:center}#now.one .say{align-self:center}
+ .duo{max-width:700px;margin:0 auto;width:100%}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ dialog{margin:auto;border-radius:24px}
+ #toast{bottom:24px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+<header><h1>그냥 이거</h1><claude-share></claude-share></header>
+<nav aria-label="화면"></nav>
+<main id="main"></main>
+</div>
+<dialog id="dlg" aria-labelledby="dlgt"></dialog>
+<div id="toast" role="status" hidden></div>
+
+<script>
+/* ── 재료: 이름|코너|들어 있는 것 ──
+   코너: 채=채소·과일 고=고기·생선 달=달걀·유제품·두부 면=쌀·면·빵 가=통조림·가공 양=양념(집에 있는지 확인) 물=장보기 제외
+   들어 있는 것은 아래 AVOID의 글자. 시판 제품은 넉넉하게(들어 있을 수 있으면 넣는 쪽으로) 적는다. */
+const ING={};
+`대파|채|
+양파|채|
+마늘|채|
+생강|채|
+애호박|채|
+감자|채|
+당근|채|
+양배추|채|
+상추|채|
+깻잎|채|
+오이|채|
+콩나물|채|콩
+시금치|채|
+버섯|채|
+고추|채|
+청경채|채|
+파프리카|채|
+브로콜리|채|
+토마토|채|토
+방울토마토|채|토
+아보카도|채|
+레몬|채|
+바나나|채|
+사과|채|
+고수|채|
+숙주|채|콩
+샐러드 채소|채|
+돼지고기 앞다리살|고|돼
+돼지고기 다짐육|고|돼
+소고기 불고기감|고|소
+소고기 국거리|고|소
+소고기 스테이크용|고|소
+닭 볶음탕용|고|닭
+닭다리살|고|닭
+닭가슴살|고|닭
+새우|고|갑
+연어|고|어
+고등어|고|어
+바지락|고|조
+달걀|달|난
+우유|달|유
+버터|달|유
+생크림|달|유
+플레인 요거트|달|유
+파르메산 치즈|달|유
+슬라이스 치즈|달|유콩
+페타 치즈|달|유
+두부|달|콩
+순두부|달|콩
+김치|달|어갑
+밥|면|
+쌀|면|
+떡국 떡|면|
+떡볶이 떡|면|밀
+소면|면|밀
+우동면|면|밀
+메밀면|면|메밀
+쌀국수 면|면|
+스파게티 면|면|밀
+라면|면|밀콩소돼닭유난갑조어깨오
+식빵|면|밀유콩난
+바게트|면|밀
+토르티야|면|밀콩
+오트밀|면|밀
+라이스페이퍼|면|
+누룽지|면|
+렌틸콩|면|콩
+냉동 만두|가|돼소닭밀콩깨난조
+어묵|가|어밀콩난갑
+햄|가|돼닭콩밀유
+소시지|가|돼닭소콩밀유
+참치캔|가|어콩
+홀토마토 캔|가|토
+코코넛밀크|가|견
+강낭콩 캔|가|콩
+옥수수 캔|가|
+카레 가루|가|밀유콩소닭토
+그린커리 페이스트|가|갑어
+무가당 두유|가|콩
+미역|가|
+김|가|깨
+육수팩|가|어갑
+견과류|가|견땅
+땅콩|가|땅
+올리브|가|
+간장|양|콩밀
+고추장|양|콩밀
+된장|양|콩밀
+쌈장|양|콩밀깨
+고춧가루|양|
+소금|양|
+후추|양|
+설탕|양|
+식용유|양|콩
+참기름|양|깨
+깨|양|깨
+식초|양|
+액젓|양|어
+굴소스|양|조콩밀
+두반장|양|콩밀
+쯔유|양|콩밀어
+마요네즈|양|난콩
+케첩|양|토
+올리브유|양|
+전분|양|
+꿀|양|
+커민 가루|양|
+강황 가루|양|
+가람마살라|양|
+물|물|`.split('\n').forEach(l=>{const[n,a,c]=l.split('|');ING[n]={a,c}});
+
+/* ── 메뉴 (재료는 2인분) ──
+   이름|나라|종류|분|든든함1-3|맵기0-3|끼니 B아침 L점심 D저녁|계절 W겨울 S여름|방식 c해먹기 o사먹기|재료|만드는 법|그림
+   사 먹기만 되는 메뉴는 재료 칸에 *코드로 들어 있는 것만 적는다. */
+const DISH=`김치찌개|한식|찌개|30|3|2|LD|W|co|돼지고기 앞다리살:200g,김치:300g,두부:0.5모,대파:0.5대,마늘:2쪽,고춧가루:1큰술,식용유:1큰술,물:600ml|냄비에 기름을 두르고 돼지고기를 겉면이 하얘질 때까지 볶아요./김치를 넣고 3분 더 볶은 뒤 물과 고춧가루를 넣어요./중불에서 15분 끓이고 다진 마늘과 두부를 넣어요./5분 더 끓이고 대파를 올려요.|ttuk #c8401c;slice #dfa58a 6;kim 7;tofu 5;scal 9
+된장찌개|한식|찌개|25|2|0|BLD|W|co|된장:2큰술,두부:0.5모,애호박:0.5개,감자:1개,양파:0.5개,버섯:50g,대파:0.5대,육수팩:1개,물:600ml|물에 육수팩을 넣고 10분 끓인 뒤 건져요./된장을 풀고 감자부터 넣어 5분 끓여요./애호박, 양파, 버섯을 넣고 5분 더 끓여요./두부와 대파를 넣고 2분 뒤 불을 꺼요.|ttuk #b9853c;half #cfdc8a 6;tofu 5;mush 4;scal 8
+순두부찌개|한식|찌개|20|2|2|LD|W|co|순두부:1봉,바지락:150g,달걀:2개,양파:0.5개,대파:0.5대,마늘:2쪽,고춧가루:2큰술,식용유:2큰술,간장:1큰술,물:300ml|약불에서 기름에 고춧가루와 마늘을 1분 볶아요. 타기 쉬우니 불을 세게 올리지 마세요./양파, 물, 간장을 넣고 끓으면 바지락을 넣어요./바지락 입이 열리면 순두부를 크게 떠 넣고 3분 끓여요. 끝까지 안 열린 바지락은 버려요./달걀을 깨 넣고 대파를 올려요.|ttuk #d1381a;blob #fff6e4 5;clam 4;yolk 1;scal 9
+부대찌개|한식|찌개|25|3|2|LD|W|co|햄:150g,소시지:3개,김치:150g,두부:0.5모,라면:1봉,양파:0.5개,대파:1대,고추장:1큰술,고춧가루:1큰술,물:800ml|햄, 소시지, 양파, 두부를 먹기 좋게 썰어 냄비에 둘러 담아요./가운데 김치와 고추장, 고춧가루를 올리고 물을 부어요./10분 끓인 뒤 라면 사리를 넣어요. 스프는 간을 보며 조금만 넣어요./면이 익으면 대파를 올려 바로 먹어요.|pot #cf4a20;nood #f3cf6b;slice #f08f86 6;coin #d9604a 6;tofu 3;scal 8
+미역국|한식|국|35|2|0|BLD|W|co|미역:15g,소고기 국거리:150g,마늘:2쪽,간장:2큰술,참기름:1큰술,소금:0.5작은술,물:1000ml|미역을 찬물에 10분 불려 헹구고 먹기 좋게 잘라요./참기름에 소고기를 볶다가 미역을 넣고 2분 더 볶아요./물을 붓고 20분 끓여요./간장, 마늘, 소금으로 간을 맞춰요.|bowl #b8a868;weed 12;chunk #8b5a42 6;oil 7
+콩나물국|한식|국|15|1|0|BLD||co|콩나물:200g,대파:0.5대,마늘:2쪽,육수팩:1개,소금:0.5작은술,액젓:1큰술,물:800ml|물에 육수팩을 넣고 5분 끓인 뒤 건져요./씻은 콩나물을 넣고 뚜껑을 연 채로 5분 끓여요./마늘, 액젓, 소금으로 간하고 대파를 넣어요.|bowl #ead9a0;sprout 12;scal 10
+떡국|한식|국|20|2|0|BLD|W|co|떡국 떡:300g,소고기 국거리:100g,달걀:1개,대파:0.5대,김:1장,간장:1큰술,참기름:0.5큰술,물:900ml|떡을 찬물에 10분 담가요./참기름에 소고기를 볶고 물을 부어 10분 끓여요./떡을 넣고 떠오르면 간장으로 간하고 달걀물을 둘러 넣어요./대파와 김을 올려요.|bowl #eadfc0;oval #fffdf5 11;chunk #8b5a42 4;ribbon #f6c93a 5;gim 5;scal 5
+만둣국|한식|국|15|2|0|BLD|W|co|냉동 만두:10개,달걀:1개,대파:0.5대,육수팩:1개,간장:1큰술,김:1장,물:900ml|물에 육수팩을 넣고 5분 끓인 뒤 건져요./만두를 넣고 봉지에 적힌 시간만큼 속까지 끓여요./간장으로 간하고 달걀물을 둘러 넣어요./대파와 김을 올려요.|bowl #e3cf9a;dump 6;ribbon #f6c93a 4;gim 4;scal 6
+제육볶음|한식|볶음|25|3|2|LD||co|돼지고기 앞다리살:400g,양파:1개,대파:1대,마늘:3쪽,고추장:2큰술,고춧가루:1큰술,간장:2큰술,설탕:1큰술,식용유:1큰술,밥:2공기|고추장, 고춧가루, 간장, 설탕, 다진 마늘을 섞어 고기에 버무려요./달군 팬에 기름을 두르고 센불에서 고기를 속까지 익혀요./양파와 대파를 넣고 3분 더 볶아요./밥에 올려요.|plate #f7efe0;slice #b8391b 14;onion 5;scal 7;ses 16
+불고기|한식|볶음|25|3|0|LD||co|소고기 불고기감:300g,양파:0.5개,당근:0.25개,버섯:100g,대파:0.5대,마늘:3쪽,간장:3큰술,설탕:1.5큰술,참기름:1큰술,밥:2공기|간장, 설탕, 참기름, 다진 마늘을 섞어 고기를 10분 재워요./달군 팬에 고기를 펴서 볶아요./고기 색이 변하면 채소를 모두 넣고 4분 볶아요.|plate #f7efe0;slice #7a4527 13;stick #ef8a2e 6;mush 4;scal 6;ses 16
+닭볶음탕|한식|찜|50|3|2|D|W|co|닭 볶음탕용:800g,감자:2개,당근:0.5개,양파:1개,대파:1대,마늘:4쪽,고추장:2큰술,고춧가루:2큰술,간장:3큰술,설탕:1큰술,물:500ml|닭을 끓는 물에 2분 데쳐 헹궈요./냄비에 닭, 물, 양념을 모두 넣고 센불에서 끓여요./감자와 당근을 넣고 뚜껑을 덮어 중불에서 25분 익혀요./양파와 대파를 넣고 국물이 자작해질 때까지 졸여요. 닭 속까지 익었는지 확인하세요.|pot #b9321a;chunk #c96a3a 7;chunk #f0cf74 5;chunk #ef8a2e 4;scal 8
+비빔밥|한식|밥|25|2|1|LD||co|밥:2공기,콩나물:100g,시금치:100g,당근:0.5개,버섯:80g,달걀:2개,고추장:2큰술,참기름:1큰술,식용유:1큰술,소금:0.5작은술|콩나물은 5분, 시금치는 30초 데쳐 물기를 짜고 소금과 참기름에 무쳐요./당근과 버섯을 채 썰어 각각 볶아요./달걀을 부쳐요./밥에 나물을 둘러 담고 달걀과 고추장을 올려요.|bowl #fffaf0;pie;fried 1;ses 14
+김치볶음밥|한식|밥|15|2|1|BLD||co|밥:2공기,김치:200g,햄:80g,달걀:2개,대파:0.5대,식용유:2큰술,참기름:0.5큰술,김:1장|기름에 대파를 볶아 향을 내요./잘게 썬 김치와 햄을 넣고 4분 볶아요./밥을 넣고 고루 볶은 뒤 참기름을 둘러요./달걀프라이와 김을 올려요.|pan #d9582c;grain #f0a070 60;chunk #f08f86 6;fried 1;gim 6
+달걀볶음밥|중식|밥|12|2|0|BLD||c|밥:2공기,달걀:3개,대파:1대,간장:1큰술,소금:0.5작은술,식용유:2큰술|기름에 대파를 볶다가 한쪽으로 밀고 달걀물을 부어 크게 저어요./밥을 넣고 센불에서 3분 볶아요./간장을 팬 가장자리에 둘러 넣고 소금으로 간을 맞춰요.|plate #f7dc8c;grain #fff6da 70;blob #f8c630 7;scal 12
+간장달걀밥|한식|밥|7|1|0|BLD||c|밥:2공기,달걀:2개,간장:1.5큰술,참기름:1큰술,깨:1작은술,식용유:1큰술,김:1장|달걀을 취향껏 부쳐요./따뜻한 밥에 달걀을 올려요./간장, 참기름, 깨, 부순 김을 뿌려 비벼요.|bowl #fffaf0;grain #fff 40;fried 1;gim 8;ses 14
+참치마요덮밥|한식|밥|10|2|0|BLD||c|밥:2공기,참치캔:1캔,마요네즈:3큰술,양파:0.25개,달걀:2개,간장:1큰술,설탕:0.5작은술,식용유:0.5큰술,김:1장|참치는 기름을 빼고 마요네즈와 섞어요./양파를 얇게 썰어 간장, 설탕에 살짝 볶아요./달걀을 스크램블해요./밥에 모두 올리고 김을 뿌려요.|bowl #fffaf0;blob #f8c630 5;blob #e9cdaa 4;gim 9;ses 10
+버섯덮밥|한식|밥|15|1|0|BLD||c|밥:2공기,버섯:250g,양파:0.5개,대파:0.5대,간장:2큰술,설탕:1작은술,전분:1큰술,식용유:1큰술,물:150ml|버섯과 양파를 센불에서 노릇하게 볶아요./물, 간장, 설탕을 넣고 끓여요./전분을 물 2큰술에 풀어 넣고 걸쭉해지면 불을 꺼요./밥에 붓고 대파를 올려요.|bowl #8a5a2b;mush 11;onion 4;scal 8
+두부김치|한식|볶음|15|2|1|LD||co|두부:1모,김치:300g,돼지고기 앞다리살:150g,양파:0.5개,설탕:1작은술,참기름:0.5큰술,식용유:1큰술|두부를 끓는 물에 3분 데쳐 도톰하게 썰어요./돼지고기를 볶다가 김치, 양파, 설탕을 넣고 고기가 다 익게 7분 볶아요./참기름을 두르고 두부와 함께 담아요.|plate #f7efe0;ring 9;kim 9;ses 12
+잔치국수|한식|면|20|1|0|LD||co|소면:200g,애호박:0.25개,당근:0.25개,달걀:1개,김:1장,육수팩:1개,간장:1.5큰술,소금:0.5작은술,물:1000ml|물에 육수팩을 넣고 10분 끓여 건지고 간장, 소금으로 간해요./채 썬 애호박과 당근을 볶고 달걀은 지단을 부쳐요./소면을 삶아 찬물에 비벼 헹궈요./그릇에 담고 국물과 고명을 올려요.|bowl #e8cf96;nood #fff6df;stick #ef8a2e 5;stick #7fae4a 5;stick #f8c630 5;gim 6
+비빔국수|한식|면|15|1|2|LD|S|co|소면:200g,오이:0.5개,김치:100g,달걀:1개,고추장:2큰술,식초:2큰술,설탕:1.5큰술,간장:1큰술,참기름:1큰술,깨:1작은술|달걀을 삶는 동안 고추장, 식초, 설탕, 간장, 참기름을 섞어요./소면을 삶아 찬물에 헹구고 물기를 꼭 짜요./면과 잘게 썬 김치를 양념에 비벼요./채 썬 오이와 달걀, 깨를 올려요.|bowl #d44a22;nood #e8804a;stick #7fae4a 8;half #fff 2;ses 14
+콩국수|한식|면|15|2|0|L|S|co|소면:200g,무가당 두유:700ml,두부:0.5모,땅콩:2큰술,오이:0.25개,소금:0.5작은술|두유, 두부, 땅콩을 곱게 갈아 차갑게 둬요./소면을 삶아 찬물에 헹궈요./면에 콩물을 붓고 채 썬 오이를 올려요./소금으로 간을 맞춰요.|bowl #f8efd6;nood #fffaf0;stick #7fae4a 8;ice 4
+떡볶이|한식|분식|20|2|2|LD||co|떡볶이 떡:300g,어묵:2장,대파:1대,달걀:2개,고추장:2큰술,고춧가루:1큰술,설탕:2큰술,간장:1큰술,물:500ml|달걀을 삶아 껍질을 까요./물에 고추장, 고춧가루, 설탕, 간장을 풀어 끓여요./떡과 어묵을 넣고 국물이 걸쭉해질 때까지 10분 졸여요./대파와 달걀을 넣고 2분 더 끓여요.|plate #cf3516;tteok 9;slice #dba463 4;half #fff 2;scal 6
+달걀죽|한식|죽|20|1|0|BLD|W|c|밥:1공기,달걀:2개,당근:0.25개,대파:0.25대,참기름:1큰술,소금:0.5작은술,물:600ml|잘게 썬 당근을 참기름에 볶아요./밥과 물을 넣고 저어 가며 10분 끓여요./달걀물을 둘러 넣고 1분 뒤 불을 꺼요./소금과 대파를 넣어요.|bowl #fbe9b4;grain #fffdf0 40;ribbon #f8c630 7;bit #ef8a2e 12;scal 6
+누룽지탕|한식|죽|10|1|0|B|W|c|누룽지:120g,김치:80g,물:700ml|냄비에 누룽지와 물을 넣고 끓여요./중불에서 7분, 부드러워질 때까지 저어요./김치를 곁들여요.|bowl #e2c184;grain #fff0cf 60;blob #c98d45 5
+라면|한식|면|8|2|2|LD||co|라면:2봉,달걀:2개,대파:0.5대,물:1100ml|물이 끓으면 스프와 면을 넣어요./3분 뒤 달걀을 넣고 1분 더 끓여요./대파를 듬뿍 올려요.|pot #d5481c;nood #f6d06a;yolk 1;scal 12
+고등어구이|한식|구이|20|2|0|LD||co|고등어:1마리,레몬:0.25개,소금:0.5작은술,식용유:1큰술,밥:2공기,상추:6장|고등어 물기를 닦고 소금을 뿌려요./달군 팬에 기름을 두르고 껍질 쪽부터 중불에서 6분 구워요./뒤집어 5분, 살이 불투명해질 때까지 구워요./레몬과 밥, 쌈 채소를 곁들여요.|plate #f7efe0;leaf #6fa53c 5;fish #5a7788;lemon 2
+카레라이스|일식|밥|35|3|1|LD||co|카레 가루:80g,감자:1개,당근:0.5개,양파:1개,닭다리살:200g,밥:2공기,식용유:1큰술,물:550ml|양파를 갈색이 될 때까지 볶아요./한입 크기 닭고기, 감자, 당근을 넣고 5분 볶아요./물을 붓고 감자가 익을 때까지 15분 끓여요./불을 줄여 카레 가루를 풀고 5분 저어요.|plate #b8741f;ricehalf;chunk #f0cf74 4;chunk #ef8a2e 4;chunk #d9a06a 3
+오므라이스|일식|밥|20|2|0|BLD||co|밥:2공기,달걀:4개,닭가슴살:120g,양파:0.5개,당근:0.25개,케첩:4큰술,버터:15g,식용유:1큰술|닭고기, 양파, 당근을 잘게 썰어 닭이 다 익을 때까지 볶아요./밥과 케첩을 넣고 볶아 접시에 담아요./버터를 녹인 팬에 달걀물을 붓고 반쯤 익으면 밥 위에 덮어요./케첩을 뿌려요.|plate #f7efe0;omelet;leaf #6fa53c 2
+규동|일식|밥|15|3|0|LD||co|소고기 불고기감:250g,양파:1개,밥:2공기,달걀:2개,쯔유:4큰술,설탕:1큰술,물:150ml|팬에 물, 쯔유, 설탕, 채 썬 양파를 넣고 5분 끓여요./소고기를 펴 넣고 완전히 익혀요./밥에 국물째 올리고 달걀프라이를 얹어요.|bowl #fffaf0;slice #8a4f2e 12;onion 6;yolk 1;scal 5
+오야코동|일식|밥|20|2|0|LD||co|닭다리살:250g,달걀:3개,양파:0.5개,밥:2공기,쯔유:4큰술,설탕:1큰술,대파:0.5대,물:150ml|팬에 물, 쯔유, 설탕, 양파를 넣고 끓여요./한입 크기 닭고기를 넣고 속까지 8분 익혀요./달걀물을 둘러 붓고 뚜껑을 덮어 1분 익혀요./밥에 올리고 대파를 뿌려요.|bowl #f8d56a;blob #ffc62e 6;chunk #d9a06a 7;scal 9
+야키우동|일식|면|15|2|0|LD||co|우동면:2봉,돼지고기 앞다리살:120g,양배추:150g,당근:0.25개,대파:0.5대,간장:2큰술,굴소스:1큰술,식용유:1큰술|우동면을 끓는 물에 1분 풀어 건져요./돼지고기를 다 익을 때까지 볶고 채소를 넣어 센불에서 2분 볶아요./면, 간장, 굴소스를 넣고 2분 더 볶아요.|pan #a8672c;nood #e2ab62;leaf #a9c96a 5;slice #d49a7a 5;stick #ef8a2e 5
+메밀소바|일식|면|12|1|0|L|S|co|메밀면:200g,쯔유:120ml,대파:0.25대,김:1장,물:350ml|쯔유에 찬물을 섞어 냉장고에 넣어요. 농축 정도에 따라 물을 조절해요./메밀면을 삶아 얼음물에 헹궈요./물기를 빼서 담고 김과 대파를 올려 찍어 먹어요.|bowl #6b4426;nood #a58a6a;ice 4;gim 7;scal 7
+마파두부|중식|볶음|20|2|2|LD||co|두부:1모,돼지고기 다짐육:150g,대파:1대,마늘:3쪽,생강:1쪽,두반장:2큰술,간장:1큰술,전분:1큰술,식용유:1큰술,밥:2공기,물:250ml|기름에 다진 고기를 고슬고슬하게 볶아요./마늘, 생강, 두반장을 넣고 1분 볶아요./물과 간장을 붓고 끓으면 깍둑 썬 두부를 넣어 5분 끓여요./전분물로 걸쭉하게 하고 대파를 올려요.|bowl #b8301a;tofu 11;bit #6b3520 22;scal 10
+토마토 달걀볶음|중식|볶음|10|1|0|BLD||c|토마토:3개,달걀:4개,대파:0.5대,설탕:1작은술,소금:0.5작은술,식용유:2큰술|달걀을 풀어 크게 스크램블해 덜어 둬요./토마토를 설탕, 소금과 함께 즙이 나올 때까지 3분 볶아요./달걀을 다시 넣고 섞은 뒤 대파를 올려요.|plate #f7efe0;blob #f8c630 8;wedge #dc3a22 7;scal 7
+새우 청경채볶음|중식|볶음|12|1|0|LD||c|새우:200g,청경채:4개,마늘:4쪽,굴소스:1.5큰술,식용유:1큰술,밥:2공기|기름에 저민 마늘을 볶아 향을 내요./새우를 넣고 분홍색으로 불투명해질 때까지 익혀요./청경채와 굴소스를 넣고 센불에서 1분 30초 볶아요.|plate #f7efe0;leaf #5f9e3f 9;shrimp 7;bit #f6e3b0 10
+알리오올리오|양식|파스타|18|2|1|LD||co|스파게티 면:200g,마늘:8쪽,고추:1개,올리브유:5큰술,소금:1큰술,파르메산 치즈:20g|소금 넣은 물에 면을 봉지 시간보다 1분 짧게 삶고 면수를 한 컵 남겨요./약불에서 올리브유에 마늘과 고추를 천천히 익혀요./면과 면수를 넣고 1분간 세게 흔들어 소스를 걸쭉하게 해요./치즈를 뿌려요.|plate #f7efe0;nest #f3ce6e;coin #f7e6bd 8;bit #d3270f 8;leaf #5f9e3f 3
+토마토파스타|양식|파스타|25|2|0|LD||co|스파게티 면:200g,홀토마토 캔:1캔,마늘:4쪽,양파:0.5개,올리브유:3큰술,소금:1큰술,파르메산 치즈:20g|올리브유에 마늘과 양파를 투명해질 때까지 볶아요./홀토마토를 으깨 넣고 12분 졸여요./삶은 면과 면수 조금을 넣고 1분 섞어요./치즈를 뿌려요.|plate #f7efe0;nest #eeb057;blob #cf3516 5;leaf #5f9e3f 3;bit #fffbe8 14
+까르보나라|양식|파스타|20|3|0|LD||co|스파게티 면:200g,햄:100g,달걀:3개,파르메산 치즈:50g,후추:1작은술,소금:1큰술|달걀과 치즈, 후추를 섞어 소스를 만들어요./면을 삶는 동안 햄을 바삭하게 볶아요./불을 끄고 면과 면수 조금을 팬에 넣어요./달걀 소스를 붓고 남은 열로 빠르게 저어요. 덜 익은 달걀이 걱정되면 약불에서 더 저어요.|plate #f7efe0;nest #f7dc94;chunk #e58a78 8;yolk 1;bit #3b2d1c 16
+버섯리조또|양식|밥|35|3|0|D|W|co|쌀:180g,버섯:200g,양파:0.5개,버터:30g,파르메산 치즈:40g,우유:200ml,올리브유:1큰술,소금:0.5작은술,물:600ml|버섯을 노릇하게 볶아 덜어 둬요./올리브유에 양파와 쌀을 2분 볶아요./뜨거운 물을 세 번에 나눠 부으며 18분 저어요./우유, 버섯, 버터, 치즈를 넣고 2분 뒤 소금으로 간해요.|plate #ead9ad;grain #fff6da 70;mush 9;leaf #5f9e3f 3
+감바스|양식|구이|15|2|1|D||co|새우:250g,마늘:10쪽,고추:1개,방울토마토:8개,올리브유:120ml,소금:0.5작은술,바게트:0.5개|약불에서 올리브유에 저민 마늘과 고추를 5분 익혀요./물기를 닦은 새우와 소금을 넣어요./새우가 분홍색이 되면 방울토마토를 넣고 1분 더 익혀요./빵을 찍어 먹어요.|pan #dfa62c;shrimp 8;coin #f7e6bd 7;ball #dc3a22 5;leaf #5f9e3f 4
+스테이크|양식|구이|20|3|0|D||co|소고기 스테이크용:400g,버터:20g,마늘:4쪽,감자:2개,소금:1작은술,후추:0.5작은술,올리브유:1큰술|감자를 전자레인지에서 6분 익혀 썰어요./고기 물기를 닦고 소금, 후추를 뿌려요./연기가 오를 만큼 달군 팬에서 앞뒤로 2~4분씩 구워요./버터와 마늘을 넣어 끼얹고, 5분 쉬게 한 뒤 썰어요.|plate #f7efe0;steak;chunk #f0cf74 5;leaf #5f9e3f 4
+연어구이|양식|구이|20|2|0|LD||co|연어:300g,브로콜리:0.5송이,레몬:0.5개,버터:15g,올리브유:1큰술,소금:0.5작은술|연어 물기를 닦고 소금을 뿌려요./달군 팬에 껍질 쪽부터 6분 구워요./뒤집어 3분, 속이 불투명해질 때까지 익혀요./같은 팬에 브로콜리를 버터로 볶고 레몬을 뿌려요.|plate #f7efe0;fish #f0805a;broc 5;lemon 3
+닭가슴살 샐러드|양식|샐러드|15|1|0|BLD|S|co|닭가슴살:250g,샐러드 채소:150g,방울토마토:10개,오이:0.5개,올리브유:2큰술,레몬:0.5개,꿀:1작은술,소금:0.5작은술|닭가슴살에 소금을 뿌려 약한 중불에서 앞뒤로 6분씩, 속까지 익혀요./올리브유, 레몬즙, 꿀을 섞어 드레싱을 만들어요./채소를 담고 썬 닭고기를 올려 드레싱을 뿌려요.|bowl #dbe6b4;leaf #6fa53c 13;slice #f1d3a4 5;ball #dc3a22 6
+그릭샐러드|지중해식|샐러드|10|1|0|BLD|S|co|토마토:2개,오이:1개,양파:0.25개,페타 치즈:120g,올리브:12알,올리브유:3큰술,레몬:0.5개,바게트:0.5개|토마토와 오이를 큼직하게 썰어요./얇게 썬 양파와 올리브를 섞어요./페타 치즈를 올리고 올리브유와 레몬즙을 뿌려요./빵을 곁들여요.|bowl #e8efc6;wedge #dc3a22 6;half #cfe39a 6;tofu 4;ball #3f2f45 6
+샥슈카|지중해식|찜|25|2|1|BLD||c|홀토마토 캔:1캔,달걀:4개,양파:0.5개,파프리카:1개,마늘:3쪽,커민 가루:1작은술,올리브유:2큰술,소금:0.5작은술,바게트:0.5개|올리브유에 양파와 파프리카를 6분 볶아요./마늘과 커민을 넣고 1분, 홀토마토를 으깨 넣고 8분 졸여요./우묵하게 자리를 만들어 달걀을 깨 넣어요./뚜껑을 덮고 5분 익혀 빵과 먹어요.|pan #cb3a1a;fried 3;leaf #5f9e3f 7;bit #f3a63a 10
+달걀샌드위치|양식|빵|15|2|0|BL||co|식빵:4장,달걀:4개,마요네즈:3큰술,소금:0.25작은술,설탕:0.5작은술,후추:0.25작은술|달걀을 10분 삶아 찬물에 식혀요./껍질을 까서 으깨고 마요네즈, 소금, 설탕, 후추를 섞어요./식빵에 두툼하게 올려 덮고 반으로 잘라요.|plate #f7efe0;sand
+프렌치토스트|양식|빵|12|2|0|B||co|식빵:4장,달걀:2개,우유:150ml,설탕:1큰술,버터:20g,꿀:2큰술|달걀, 우유, 설탕을 섞고 식빵을 앞뒤로 적셔요./버터를 녹인 팬에 약불로 앞뒤 3분씩 구워요./꿀을 뿌려요.|plate #f7efe0;toast #dc9a3e;butter
+아보카도토스트|양식|빵|10|1|0|B||co|식빵:2장,아보카도:1개,달걀:2개,레몬:0.25개,소금:0.25작은술,올리브유:1큰술|식빵을 바삭하게 구워요./아보카도를 으깨 레몬즙과 소금을 섞어 발라요./올리브유에 부친 달걀을 올려요.|plate #f7efe0;toast #9cc04b;fried 1;bit #d3270f 6
+요거트볼|양식|가벼운 끼니|5|1|0|B|S|c|플레인 요거트:400g,바나나:1개,사과:0.5개,견과류:3큰술,꿀:1큰술|요거트를 그릇에 담아요./바나나와 사과를 썰어 올려요./견과류와 꿀을 뿌려요.|bowl #fffdf6;coin #f8e08a 6;wedge #e2574a 5;chunk #9b6536 7
+오트밀|양식|가벼운 끼니|8|1|0|B|W|c|오트밀:100g,우유:400ml,바나나:1개,꿀:1큰술|냄비에 오트밀과 우유를 넣고 약불에서 5분 저어요./걸쭉해지면 그릇에 담아요./바나나와 꿀을 올려요.|bowl #ecd9b2;grain #fff5dc 60;coin #f8e08a 8
+타코|멕시코식|빵|20|2|1|LD||co|토르티야:6장,소고기 불고기감:250g,양파:0.5개,토마토:1개,아보카도:1개,레몬:0.5개,고수:20g,커민 가루:1작은술,소금:0.5작은술,식용유:1큰술|토마토와 양파를 잘게 썰어 레몬즙, 소금, 고수와 섞어요./소고기에 커민과 소금을 뿌려 센불에서 익혀요./토르티야를 마른 팬에 데워요./고기, 살사, 아보카도를 올려요.|plate #f7efe0;taco
+부리토볼|멕시코식|밥|20|3|1|LD||co|밥:2공기,닭다리살:250g,강낭콩 캔:0.5캔,옥수수 캔:0.5캔,토마토:1개,아보카도:1개,레몬:0.5개,커민 가루:1작은술,소금:0.5작은술,식용유:1큰술|닭고기에 커민과 소금을 뿌려 속까지 구워요./콩과 옥수수는 물기를 빼요./토마토를 썰어 레몬즙에 섞어요./밥에 모두 둘러 담아요.|bowl #fffaf0;pie;chunk #b86f3a 6;bit #f6c93a 14
+팟타이|동남아식|면|20|2|1|LD||co|쌀국수 면:180g,새우:150g,숙주:150g,달걀:2개,땅콩:2큰술,액젓:2큰술,설탕:1.5큰술,식초:1.5큰술,레몬:0.5개,식용유:2큰술|면을 찬물이나 미지근한 물에 봉지 안내대로 불려요./새우를 볶아 익힌 뒤 달걀을 넣어 스크램블해요./면, 액젓, 설탕, 식초를 넣고 3분 볶아요./숙주를 넣어 30초, 땅콩과 레몬을 올려요.|plate #f7efe0;nest #e2974c;shrimp 5;sprout 5;bit #b9833f 12;lemon 1
+나시고렝|동남아식|밥|15|2|2|LD||co|밥:2공기,새우:120g,달걀:2개,양파:0.5개,마늘:3쪽,고추:1개,간장:1.5큰술,액젓:1큰술,설탕:1작은술,식용유:2큰술|마늘, 양파, 고추를 볶아 향을 내요./새우를 넣고 다 익힌 뒤 밥을 넣어요./간장, 액젓, 설탕을 넣고 센불에서 3분 볶아요./달걀프라이를 올려요.|plate #a8622a;grain #d99a55 70;shrimp 4;fried 1;half #cfe39a 3
+그린커리|동남아식|찜|25|2|2|LD||co|닭다리살:250g,코코넛밀크:400ml,그린커리 페이스트:2큰술,파프리카:1개,애호박:0.5개,액젓:1큰술,설탕:1큰술,밥:2공기|코코넛밀크 몇 숟갈에 커리 페이스트를 1분 볶아요./닭고기를 넣고 겉면을 익혀요./남은 코코넛밀크와 채소를 넣고 닭이 다 익게 12분 끓여요./액젓과 설탕으로 간해요.|bowl #a9b85c;chunk #ecd2a0 6;wedge #dc3a22 4;leaf #4f8a35 6;oil 6
+월남쌈|동남아식|샐러드|25|1|0|LD|S|co|라이스페이퍼:12장,새우:150g,오이:0.5개,당근:0.5개,파프리카:1개,상추:8장,땅콩:2큰술,액젓:1.5큰술,레몬:0.5개,설탕:1큰술|채소를 가늘게 채 썰어요./새우를 끓는 물에 2분, 다 익을 때까지 데쳐요./액젓, 레몬즙, 설탕, 다진 땅콩을 섞어 소스를 만들어요./따뜻한 물에 적신 라이스페이퍼로 싸 먹어요.|plate #f7efe0;pie;shrimp 5
+렌틸콩 커리|인도식|찜|30|2|1|LD|W|c|렌틸콩:180g,홀토마토 캔:0.5캔,양파:1개,마늘:3쪽,생강:1쪽,강황 가루:1작은술,커민 가루:1작은술,소금:1작은술,식용유:2큰술,밥:2공기,물:700ml|양파를 갈색이 되게 볶고 마늘, 생강, 커민, 강황을 넣어 1분 볶아요./씻은 렌틸콩, 토마토, 물을 넣어요./20분, 콩이 푹 퍼질 때까지 끓여요./소금으로 간하고 밥과 먹어요.|bowl #dc9a22;bit #f2c04a 40;blob #cf5a1c 3;leaf #4f8a35 6
+버터치킨 커리|인도식|찜|35|3|1|LD||co|닭다리살:350g,플레인 요거트:80g,홀토마토 캔:1캔,양파:1개,마늘:3쪽,버터:30g,생크림:80ml,가람마살라:1큰술,소금:1작은술,밥:2공기|닭고기를 요거트, 가람마살라 절반, 소금에 10분 재워요./버터에 양파와 마늘을 볶고 토마토와 남은 향신료를 넣어 10분 끓여요./닭고기를 넣고 속까지 12분 익혀요./생크림을 넣고 2분 더 끓여요.|bowl #dd7226;chunk #e9a566 8;swirl #fff3dc;leaf #4f8a35 5
+초밥|일식|밥|0|2|0|LD|S|o|*어갑조오난콩밀깨||plate #f7efe0;sushi
+짜장면|중식|면|0|3|0|LD||o|*밀콩돼조갑오||bowl #3a2114;nood #6b4024;chunk #22130b 8;stick #7fae4a 8
+짬뽕|중식|면|0|3|3|LD|W|o|*밀콩돼조오갑||bowl #c93414;nood #f3cf6b;clam 5;shrimp 4;scal 7
+치킨|한식|튀김|0|3|1|D||o|*닭밀유난콩깨땅||plate #f7efe0;chunk #c77a2a 11;ball #fff 4
+피자|양식|빵|0|3|0|LD||o|*밀유토돼소닭콩||plate #dca24c;pizza
+족발|한식|찜|0|3|0|D||o|*돼콩밀깨갑조||plate #f7efe0;slice #a3603c 16;leaf #6fa53c 4
+삼계탕|한식|국|0|3|0|LD|S|o|*닭견깨||ttuk #ecdcae;chicken;scal 9;ball #a8321e 2
+냉면|한식|면|0|1|1|LD|S|o|*메밀소돼닭난콩깨||bowl #cfa98a;nood #7d6350;half #fff 1;half #cfe39a 5;ice 5
+돈가스|일식|튀김|0|3|0|LD||o|*돼밀난콩유깨||plate #f7efe0;cutlet;leaf #a9c96a 5
+햄버거|양식|빵|0|3|0|LD||o|*소밀유난콩토깨||plate #f7efe0;burger
+쌀국수|동남아식|면|0|2|0|BLD|W|o|*소닭어콩땅||bowl #d9b06c;nood #fffaf0;slice #a8644a 6;sprout 5;leaf #4f8a35 5;scal 6
+라멘|일식|면|0|3|1|LD|W|o|*돼밀난콩어닭깨유||bowl #dcb277;nood #f6d88a;slice #d99a7c 3;half #fff 1;gim 5;scal 9
+설렁탕|한식|국|0|2|0|BLD|W|o|*소밀유||ttuk #f6eedc;nood #fffdf5;slice #a87358 6;scal 14
+삼겹살|한식|구이|0|3|0|D||o|*돼콩밀깨||pan #3c3430;slice #d98a6a 10;coin #f7e6bd 5;kim 4;leaf #6fa53c 3
+칼국수|한식|면|0|2|0|LD|W|o|*밀조어갑콩난||bowl #ead7a6;nood #fff3d2;clam 6;stick #7fae4a 6;scal 6
+김밥|한식|분식|0|2|0|BLD||o|*난밀콩돼닭어깨유||plate #f7efe0;roll
+샌드위치|양식|빵|0|1|0|BL||o|*밀유난콩돼소닭어토깨||plate #f7efe0;sand
+마라탕|중식|국|0|3|3|LD|W|o|*소돼콩밀땅깨어조갑닭||bowl #b32a12;nood #f1d9a0;leaf #6fa53c 5;mush 4;tofu 3;bit #5a120a 14
+케밥|지중해식|빵|0|2|1|LD||o|*닭소밀유토난깨||plate #f7efe0;taco
+순대국|한식|국|0|3|1|BLD|W|o|*돼밀콩갑깨||ttuk #e6d2ae;coin #4a2a24 7;slice #c08a72 4;scal 12
+포케|양식|샐러드|0|1|0|LD|S|o|*어갑콩밀깨난||bowl #fffaf0;pie;chunk #ef7a55 7;ses 14
+죽|한식|죽|0|1|0|BLD|W|o|*깨콩소닭조갑||bowl #f8eccb;grain #fffdf5 60;ses 12;scal 4`.split('\n').map((l,i)=>{
+ const[n,cui,kind,min,heavy,spice,meals,season,mode,ing,steps,art]=l.split('|');
+ const out=ing[0]==='*';
+ const ings=out?[]:ing.split(',').map(x=>{const k=x.lastIndexOf(':'),m=x.slice(k+1).match(/^([\d.]+)(.*)$/);return{n:x.slice(0,k),q:+m[1],u:m[2]}});
+ const has=new Set(out?ing.slice(1):ings.flatMap(x=>[...ING[x.n].c]));
+ return{id:n,i,cui,kind,min:+min,heavy:+heavy,spice:+spice,meals,season,mode,ings,has,steps:steps?steps.split('/'):[],art};
+});
+const BY=Object.fromEntries(DISH.map(d=>[d.id,d]));
+/* 메밀은 두 글자라 '메'로 구분한다 (밀과 함께 표시: 시판 메밀면에는 밀이 섞인 것이 많다) */
+const AVOID=[['난','달걀'],['유','우유·치즈'],['밀','밀'],['콩','콩'],['메','메밀'],['땅','땅콩'],['견','견과류'],['깨','참깨'],['갑','새우·게'],['조','조개·굴'],['오','오징어·문어'],['어','생선'],['토','토마토'],['돼','돼지고기'],['소','소고기'],['닭','닭고기']];
+</script>
+<script>
+/* ── 음식 그림: 위에서 내려다본 그릇 + 고명 ── */
+function rng(s){let h=2166136261;for(const c of String(s))h=Math.imul(h^c.charCodeAt(0),16777619);return()=>{h=Math.imul(h^h>>>15,h|1);h^=h+Math.imul(h^h>>>7,h|61);return((h^h>>>14)>>>0)/4294967296}}
+function spots(n,R,r){const o=r()*6.3;return Array.from({length:n},(_,i)=>{const a=o+i*2.39996,d=R*Math.sqrt((i+.45)/n);return[Math.cos(a)*d+(r()-.5)*7,Math.sin(a)*d+(r()-.5)*7,r()*360]})}
+const at=(p,x)=>`<g transform="translate(${p[0].toFixed(1)} ${p[1].toFixed(1)}) rotate(${p[2]|0})">${x}</g>`;
+const many=(n,R,r,f)=>spots(n,R,r).map((p,i)=>at(p,f(i))).join('');
+const SH='fill="#000" opacity=".16"';
+const TOP={
+slice:(r,c,n)=>many(n,74,r,()=>`<rect x="-21" y="-10" width="44" height="26" rx="10" ${SH}/><rect x="-22" y="-13" width="44" height="26" rx="10" fill="${c}"/><path d="M-15-5Q0-11 15-4M-14 5Q2 0 14 6" stroke="#fff" stroke-width="3" opacity=".32" fill="none" stroke-linecap="round"/>`),
+chunk:(r,c,n)=>many(n,70,r,()=>`<rect x="-15" y="-10" width="32" height="27" rx="8" ${SH}/><rect x="-16" y="-14" width="32" height="27" rx="8" fill="${c}"/><path d="M-9-8H7" stroke="#fff" stroke-width="4" opacity=".35" stroke-linecap="round"/>`),
+kim:(r,n)=>many(n,68,r,()=>`<path d="M-22-8Q-6-20 8-12T24 4Q8 18-8 10T-22-8Z" fill="#d43a1a"/><path d="M-14-6Q0-10 14 2" stroke="#f7d9a6" stroke-width="5" fill="none" stroke-linecap="round"/>`),
+tofu:(r,n)=>many(n,68,r,()=>`<rect x="-15" y="-11" width="33" height="31" rx="4" ${SH}/><rect x="-16" y="-15" width="32" height="30" rx="4" fill="#fffaf0"/><path d="M-16 9h32v2q0 4-4 4h-24q-4 0-4-4z" fill="#e8dcc0"/>`),
+scal:(r,n)=>many(n,84,r,()=>`<circle r="6" fill="#d9ee9c" stroke="#4e9a2e" stroke-width="3.5"/>`),
+onion:(r,n)=>many(n,70,r,()=>`<path d="M-15 6A16 16 0 0 1 15 6" stroke="#fff6da" stroke-width="5" fill="none" stroke-linecap="round"/>`),
+ses:(r,n)=>many(n,84,r,()=>`<ellipse rx="3.6" ry="2" fill="#fff0c4"/>`),
+bit:(r,c,n)=>many(n,84,r,()=>`<rect x="-4" y="-3" width="8" height="6" rx="2" fill="${c}"/>`),
+grain:(r,c,n)=>many(n,90,r,()=>`<ellipse rx="7" ry="3.6" fill="${c}"/>`),
+stick:(r,c,n)=>many(n,66,r,()=>`<rect x="-20" y="-3" width="40" height="6.5" rx="3" fill="${c}"/>`),
+coin:(r,c,n)=>many(n,70,r,()=>`<circle r="14" cy="3" ${SH}/><circle r="14" fill="${c}"/><circle r="8" fill="#fff" opacity=".25"/>`),
+half:(r,c,n)=>c==='#fff'?many(n,48,r,()=>`<ellipse rx="19" ry="24" fill="#fffdf6"/><circle r="11" cy="3" fill="#f7a81e"/>`):many(n,66,r,()=>`<circle r="15" fill="${c}"/><circle r="15" fill="none" stroke="#5b9a35" stroke-width="3"/><circle r="6" fill="#fff" opacity=".4"/>`),
+mush:(r,n)=>many(n,68,r,()=>`<path d="M-17 1A17 15 0 0 1 17 1Q17 5 6 5V15Q0 19-6 15V5Q-17 5-17 1Z" fill="#ecd3ab"/><path d="M-17 1A17 15 0 0 1 17 1Q10-4 0-4T-17 1Z" fill="#9b6b3f"/>`),
+blob:(r,c,n)=>many(n,58,r,()=>`<path d="M-24-4Q-20-22 0-18T24-2Q26 16 6 18T-24-4Z" fill="${c}"/><path d="M-14-6Q-6-13 4-10" stroke="#fff" stroke-width="4" opacity=".45" fill="none" stroke-linecap="round"/>`),
+clam:(r,n)=>many(n,64,r,()=>`<path d="M-20 8Q-20-16 0-16T20 8Q0 18-20 8Z" fill="#6d5b52"/><path d="M-14 6Q-12-9 0-9T14 6Q0 12-14 6Z" fill="#f0dcc0"/><ellipse cy="2" rx="8" ry="5" fill="#eaa54e"/>`),
+yolk:r=>`<g transform="translate(6 -4)"><path d="M-40-6Q-34-38 0-34T40-2Q36 32 2 32T-40-6Z" fill="#fffdf6"/><circle r="17" fill="#f9a51c"/><circle r="5" cx="-6" cy="-6" fill="#ffd983"/></g>`,
+fried:(r,n)=>n>1?many(n,46,r,()=>`<path d="M-26-4Q-22-24 0-22T26-2Q24 22 2 21T-26-4Z" fill="#fffdf6"/><circle r="11" fill="#f9a51c"/><circle r="3.5" cx="-4" cy="-4" fill="#ffd983"/>`):`<path d="M-50-8Q-44-46-6-42T44-22Q58 14 26 38T-34 32T-50-8Z" ${SH} transform="translate(3 6)"/><path d="M-50-8Q-44-46-6-42T44-22Q58 14 26 38T-34 32T-50-8Z" fill="#fffdf6"/><circle r="21" fill="#f9a51c"/><circle r="6" cx="-8" cy="-8" fill="#ffd983"/>`,
+weed:(r,n)=>many(n,68,r,()=>`<path d="M-24 0Q-12-16 0-3T25-4Q14 13 0 7T-24 0Z" fill="#2f4a26"/>`),
+oil:(r,n)=>many(n,80,r,()=>`<circle r="7" fill="#ffe9a0" opacity=".55"/>`),
+sprout:(r,n)=>many(n,64,r,()=>`<path d="M-22 6Q-4-12 18 2" stroke="#fffbe8" stroke-width="5" fill="none" stroke-linecap="round"/><ellipse cx="19" cy="3" rx="7" ry="5" fill="#f2c637"/>`),
+oval:(r,c,n)=>many(n,70,r,()=>`<ellipse rx="21" ry="13" cy="3" ${SH}/><ellipse rx="21" ry="13" fill="${c}"/>`),
+ribbon:(r,c,n)=>many(n,62,r,()=>`<path d="M-24 0Q-12-12 0 0T24 0" stroke="${c}" stroke-width="8" fill="none" stroke-linecap="round"/>`),
+gim:(r,n)=>many(n,60,r,()=>`<rect x="-15" y="-4" width="30" height="8" rx="1" fill="#1f2b20"/>`),
+dump:(r,n)=>many(n,62,r,()=>`<path d="M-27 10Q-24-20 0-20T27 10Q0 22-27 10Z" ${SH} transform="translate(1 4)"/><path d="M-27 10Q-24-20 0-20T27 10Q0 22-27 10Z" fill="#fff3d9"/><path d="M-24 8Q0 17 24 8M-13 9l2-9M0 11V0M13 9l-2-9" stroke="#d9bd8a" stroke-width="3" fill="none" stroke-linecap="round"/>`),
+tteok:(r,n)=>many(n,66,r,()=>`<rect x="-24" y="-5" width="50" height="18" rx="9" ${SH}/><rect x="-25" y="-9" width="50" height="18" rx="9" fill="#ee7a4c"/><path d="M-16-4H12" stroke="#fff" stroke-width="4" opacity=".5" stroke-linecap="round"/>`),
+ice:(r,n)=>many(n,64,r,()=>`<rect x="-14" y="-14" width="28" height="28" rx="6" fill="#e9fbff" opacity=".78"/><path d="M-7-7H4" stroke="#fff" stroke-width="4" stroke-linecap="round"/>`),
+leaf:(r,c,n)=>many(n,70,r,()=>`<path d="M-24 2Q-10-20 24-3Q8 20-24 2Z" fill="${c}"/><path d="M-20 2Q0-2 18-2" stroke="#fff" stroke-width="2.5" opacity=".45" fill="none"/>`),
+ball:(r,c,n)=>many(n,64,r,()=>`<circle r="13" cy="3" ${SH}/><circle r="13" fill="${c}"/><circle r="4" cx="-4" cy="-5" fill="#fff" opacity=".6"/>`),
+wedge:(r,c,n)=>many(n,66,r,()=>`<path d="M-24-6Q0 24 24-6Q0 4-24-6Z" fill="${c}"/><path d="M-15-1Q0 11 15-1" stroke="#ffd2b0" stroke-width="3" fill="none"/>`),
+ring:(r,n)=>Array.from({length:n},(_,i)=>`<g transform="rotate(${i*360/n}) translate(0 -72)"><rect x="-19" y="-14" width="38" height="34" rx="4" ${SH}/><rect x="-19" y="-18" width="38" height="34" rx="4" fill="#fffdf4" stroke="#e5d6b4" stroke-width="2"/></g>`).join(''),
+shrimp:(r,n)=>many(n,64,r,()=>`<path d="M-15 12A17 17 0 1 1 16 8" stroke="#ef7f55" stroke-width="13" fill="none" stroke-linecap="round"/><path d="M-13 3l-7-3M-6-8l-5-7M6-9l4-7M13-1l7-4" stroke="#fbd0b6" stroke-width="3"/><path d="M16 8l11 5-9 8z" fill="#c9452a"/>`),
+broc:(r,n)=>many(n,70,r,()=>`<rect x="-5" y="2" width="10" height="17" rx="3" fill="#a9cf6a"/><circle cx="-10" cy="-2" r="10" fill="#3f8a34"/><circle cx="10" cy="-2" r="10" fill="#3f8a34"/><circle cy="-9" r="11" fill="#54a344"/>`),
+lemon:(r,n)=>spots(n,30,r).map((p,i)=>`<g transform="translate(${52-i*24} ${54+i*7})"><circle r="17" fill="#f7cf2b"/><circle r="13" fill="#fff3ad"/><path d="M-12 0H12M-6-10L6 10M6-10L-6 10" stroke="#f7cf2b" stroke-width="2.5"/></g>`).join(''),
+nood:(r,c)=>noodle(r,c,84,15),nest:(r,c)=>noodle(r,c,66,13),
+pie:r=>['#ef8a2e','#5f9e3f','#fff3cf','#9b6b3f','#dc3a22','#cfe39a'].map((c,i)=>`<g transform="rotate(${i*60})"><path d="M0-20L-40-78Q0-100 40-78Z" fill="${c}" transform="scale(.94)"/><path d="M-22-72L-8-34M0-80V-36M22-72L8-34" stroke="#000" opacity=".14" stroke-width="4" stroke-linecap="round"/></g>`).join(''),
+ricehalf:()=>`<path d="M-90 0A90 90 0 0 1 60-67Q30-10-20 20T-78 45A90 90 0 0 1-90 0Z" fill="#fffdf4"/><path d="M-60-20l10 4M-34-48l9-6M-20-14l11 2M10-58l9 5M-58 20l10-5M18-30l8-7" stroke="#e6d9b8" stroke-width="5" stroke-linecap="round"/>`,
+omelet:()=>`<ellipse rx="78" ry="48" cy="7" ${SH}/><ellipse rx="78" ry="48" fill="#fac52f"/><path d="M-56-14Q-20-38 24-34" stroke="#ffe48e" stroke-width="9" fill="none" stroke-linecap="round"/><path d="M-54 10L-32-12L-10 12L12-12L34 12L54-6" stroke="#d3270f" stroke-width="10" fill="none" stroke-linejoin="round" stroke-linecap="round"/>`,
+fish:(r,c)=>`<g transform="rotate(-18)"><path d="M-84 0Q-40-42 30-28Q56-20 66-6L92-26Q86 0 92 26L66 6Q50 28 10 32Q-50 36-84 0Z" ${SH} transform="translate(3 8)"/><path d="M-84 0Q-40-42 30-28Q56-20 66-6L92-26Q86 0 92 26L66 6Q50 28 10 32Q-50 36-84 0Z" fill="${c}"/><path d="M-70 5Q-20 26 50 12" stroke="#fff" stroke-width="9" opacity=".45" fill="none" stroke-linecap="round"/><path d="M-30-22L-18-2M-4-26L8-4M22-24L32-6" stroke="#2c2018" stroke-width="5" opacity=".55" stroke-linecap="round"/></g>`,
+steak:()=>`<path d="M-70-14Q-60-56-10-46T64-24Q80 14 40 34T-44 34T-70-14Z" ${SH} transform="translate(3 9)"/><path d="M-70-14Q-60-56-10-46T64-24Q80 14 40 34T-44 34T-70-14Z" fill="#5f2f1c"/><path d="M-48-26L20 28M-20-38L50 16M-60 0L-14 34" stroke="#36180c" stroke-width="7" stroke-linecap="round"/><rect x="-14" y="-16" width="28" height="22" rx="4" fill="#ffe27a"/>`,
+toast:(r,c)=>`<g transform="rotate(-10)"><path d="M-62-46Q-62-70-34-68H34Q62-70 62-46Q62-34 54-28V56Q54 66 44 66H-44Q-54 66-54 56V-28Q-62-34-62-46Z" fill="#a8642a"/><path d="M-52-46Q-52-60-34-58H34Q52-60 52-46Q52-36 45-32V50Q45 57 38 57H-38Q-45 57-45 50V-32Q-52-36-52-46Z" fill="${c}"/></g>`,
+butter:()=>`<path d="M-44 6Q-20 34 8 20T46 34" stroke="#f3a51d" stroke-width="12" fill="none" stroke-linecap="round" opacity=".85"/><rect x="-18" y="-24" width="36" height="28" rx="5" fill="#fff0a6" transform="rotate(12)"/>`,
+sand:()=>[[-34,-22,-8],[30,26,-8]].map(p=>`<g transform="translate(${p[0]} ${p[1]}) rotate(${p[2]})"><rect x="-56" y="-26" width="112" height="60" rx="10" ${SH}/><rect x="-56" y="-32" width="112" height="60" rx="10" fill="#d9a05a"/><rect x="-52" y="-22" width="104" height="40" fill="#fff6e0"/><path d="M-52-2Q-39-12-26-3T0-3T26-3T52-3V9H-52Z" fill="#f8c630"/><path d="M-52-6Q-39 2-26-6T0-6T26-6T52-6" stroke="#5f9e3f" stroke-width="7" fill="none"/></g>`).join(''),
+taco:()=>[-46,0,46].map((y,i)=>`<g transform="translate(${i===1?6:-4} ${y}) rotate(-8)"><path d="M-62 14Q-56-30 0-30T62 14Z" fill="#8b4a26"/><path d="M-56-4Q-40-34-24-18T8-24T40-18T58 0" stroke="#5f9e3f" stroke-width="11" fill="none" stroke-linecap="round"/><g fill="#dc3a22"><circle cx="-34" cy="-14" r="8"/><circle cx="2" cy="-20" r="8"/><circle cx="36" cy="-12" r="8"/></g><path d="M-64 20Q-56-14 0-14T64 20Q0 30-64 20Z" fill="#f0c365"/><path d="M-30 6l8-3M4 4l9 2M34 9l7 3" stroke="#c78c34" stroke-width="5" stroke-linecap="round"/></g>`).join(''),
+sushi:()=>[[-46,-34,'#f0805a'],[26,-44,'#fffaf0'],[-30,28,'#d3341f'],[44,20,'#f8c630']].map((p,i)=>`<g transform="translate(${p[0]} ${p[1]}) rotate(-18)"><rect x="-34" y="-12" width="70" height="34" rx="14" ${SH}/><rect x="-32" y="-14" width="64" height="32" rx="13" fill="#fffdf6" stroke="#e8dcc0" stroke-width="2"/><rect x="-36" y="-18" width="72" height="28" rx="12" fill="${p[2]}" stroke="#0002" stroke-width="2"/><path d="M-20-14l8 20M-2-14l8 20M16-14l8 20" stroke="#fff" stroke-width="3" opacity=".6"/>${i===3?'<rect x="-6" y="-19" width="12" height="38" fill="#1f2b20"/>':''}</g>`).join(''),
+pizza:r=>`<circle r="86" fill="#c98436"/><circle r="74" fill="#f8c94e"/>${TOP.blob(r,'#fbe08c',5)}${TOP.coin(r,'#c5331b',7)}${TOP.leaf(r,'#4f8a35',4)}<path d="M-86 0H86M0-86V86M-61-61L61 61M61-61L-61 61" stroke="#a8652a" stroke-width="3"/>`,
+burger:()=>`<circle r="74" cy="8" ${SH}/><path d="M-78 4Q-70-20-60 2T-40 50T0 74T46 54T74 8T50-54T0-78T-54-54Z" fill="#6fae3c"/><circle r="69" fill="#7a3f20"/><rect x="-56" y="-56" width="112" height="112" rx="6" fill="#f8b42a" transform="rotate(20)"/><circle r="62" fill="#d98f3c"/><path d="M-40-26Q-20-48 14-46" stroke="#f3bf74" stroke-width="10" fill="none" stroke-linecap="round"/>${TOP.ses(rng('b'),18)}`,
+cutlet:()=>`<g transform="translate(6 4) rotate(-14)"><rect x="-72" y="-38" width="144" height="84" rx="34" ${SH}/><rect x="-72" y="-44" width="144" height="84" rx="34" fill="#c98230"/>${[-44,-16,12,40].map(x=>`<path d="M${x}-44V40" stroke="#fff0d2" stroke-width="7"/>`).join('')}<path d="M-60-8Q-20 10 10-8T62-4" stroke="#4a2413" stroke-width="15" fill="none" stroke-linecap="round"/></g>`,
+chicken:()=>`<ellipse rx="54" ry="60" fill="#f7e8b9"/><path d="M-34 30Q-66 54-44 74M34 30Q66 54 44 74" stroke="#ecd596" stroke-width="24" fill="none" stroke-linecap="round"/><path d="M-26-24Q0-46 26-24" stroke="#fffbe6" stroke-width="9" fill="none" stroke-linecap="round"/>`,
+roll:()=>[[-52,-40],[0,-52],[52,-40],[-28,8],[28,8],[0,58],[-58,48],[58,48]].map(p=>`<g transform="translate(${p[0]} ${p[1]})"><circle r="26" cy="4" ${SH}/><circle r="26" fill="#1f2b20"/><circle r="22" fill="#fffdf4"/><rect x="-10" y="-10" width="9" height="9" fill="#f8c630"/><rect x="1" y="-10" width="9" height="9" fill="#ef8a2e"/><rect x="-10" y="1" width="9" height="9" fill="#5f9e3f"/><rect x="1" y="1" width="9" height="9" fill="#e06a5a"/></g>`).join(''),
+swirl:(r,c)=>`<path d="M-50 10Q-40-44 6-40T46 4T4 34T-20 2T8-14" stroke="${c}" stroke-width="7" fill="none" stroke-linecap="round" opacity=".9"/>`
+};
+function noodle(r,c,R,n){let o='';for(let i=0;i<n;i++){const a=r()*180|0,y=(i/(n-1)*2-1)*R*.72,w=Math.sqrt(R*R-y*y);
+ o+=`<path transform="rotate(${a%2?18:-26})" d="M${-w|0} ${y|0}Q${-w/2|0} ${(y-22+r()*10)|0} 0 ${y|0}T${w|0} ${y|0}" stroke="${c}" stroke-width="8.5" fill="none" stroke-linecap="round"/><path transform="rotate(${a%2?18:-26})" d="M${-w*.8|0} ${y+5|0}Q${-w/2|0} ${(y-15)|0} 0 ${y+5|0}" stroke="#000" opacity=".13" stroke-width="2.5" fill="none"/>`}return o}
+const BASE={
+ttuk:c=>`<path d="M-128-16h-24q-9 0-9 9v14q0 9 9 9h24M128-16h24q9 0 9 9v14q0 9-9 9h-24" fill="#2b2320"/><circle r="133" fill="#2b2320"/><circle r="124" fill="#4d403a"/><circle r="110" fill="#1d1715"/><circle r="104" fill="${c}"/>`,
+bowl:c=>`<circle r="132" fill="#fff"/><circle r="127" fill="none" stroke="#2f5fa8" stroke-width="4"/><circle r="110" fill="#dcd6c8"/><circle r="105" fill="${c}"/>`,
+plate:c=>c==='#f7efe0'?`<circle r="138" fill="#fff"/><circle r="131" fill="none" stroke="#d3270f" stroke-width="3.5"/><circle r="106" fill="#efe8d9"/><circle r="103" fill="#fbf7ec"/>`:`<circle r="138" fill="#fff"/><circle r="131" fill="none" stroke="#d3270f" stroke-width="3.5"/><circle r="110" fill="#efe8d9"/><circle r="103" fill="${c}"/>`,
+pan:c=>`<g transform="rotate(42)"><rect x="110" y="-14" width="92" height="28" rx="13" fill="#2b2320"/><circle cx="186" r="6" fill="#6b5d55"/></g><circle r="130" fill="#2b2320"/><circle r="121" fill="#453a35"/><circle r="108" fill="${c}"/>`,
+pot:c=>`<path d="M-120-24h-26q-12 0-12 12v24q0 12 12 12h26M120-24h26q12 0 12 12v24q0 12-12 12h-26" fill="none" stroke="#9a6a10" stroke-width="11"/><circle r="131" fill="#b98416"/><circle r="126" fill="#f4d472"/><circle r="110" fill="#8d620d"/><circle r="105" fill="${c}"/>`};
+function draw(d,full){const r=rng(d.id),[b,...t]=d.art.split(';'),[v,c]=b.split(' ');
+ const top=t.map(x=>{const[k,...a]=x.split(' ');return TOP[k](r,...a.map(z=>/^\d+$/.test(z)?+z:z))}).join('');
+ const set=full?`<g><path d="M166-148L176 150" stroke="#000" opacity=".14" stroke-width="8" stroke-linecap="round" transform="translate(5 8)"/><path d="M166-148L172 150M183-148L181 150" stroke="#7b2413" stroke-width="7" stroke-linecap="round"/><path d="M166-148L166.900-104M183-148L182.700-104" stroke="#d9a441" stroke-width="7" stroke-linecap="round"/></g>`:'';
+ return`<svg viewBox="${full?'-172 -158 366 316':'-162 -146 324 292'}" role="img" aria-label="${d.id} 그림"><ellipse cx="7" cy="13" rx="137" ry="136" fill="var(--shade)" opacity=".8"/>${BASE[v](c)}<g>${top}</g><path d="M-92-40A100 100 0 0 1-40-92" stroke="#fff" stroke-width="7" opacity=".34" fill="none" stroke-linecap="round"/>${set}</svg>`}
+</script>
+<script>
+{
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const KEY='meal-state-v1',DOW='일월화수목금토';
+const ymd=(d=new Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,0)}-${String(d.getDate()).padStart(2,0)}`;
+const plus=(n,b=new Date)=>{const d=new Date(b.getFullYear(),b.getMonth(),b.getDate()+n);return d};
+const parse=s=>{const[a,b,c]=s.split('-');return new Date(a,b-1,c)};
+const ago=t=>Math.round((parse(ymd())-parse(ymd(new Date(t))))/864e5);
+/* 받침에 맞는 조사 */
+const jo=(w,a,b)=>{const c=w.charCodeAt(w.length-1)-44032;return w+(c>=0&&c%28?a:b)};
+
+/* ── 저장 ── */
+const fresh=()=>({v:1,at:0,n:2,avoid:[],ban:[],spice:3,max:60,have:[],mode:'c',log:[],now:null,plan:[],shop:[],done:[],extra:[]});
+let S=fresh();
+const fit=x=>{const f=fresh();for(const k in f)if(x&&typeof x[k]===typeof f[k]&&Array.isArray(x[k])===Array.isArray(f[k])||k==='now'&&x)f[k]=x[k]??f[k];
+ f.log=f.log.filter(l=>BY[l.id]);f.plan=f.plan.filter(p=>BY[p.id]);f.shop=f.shop.filter(p=>BY[p.id]);if(f.now&&!BY[f.now.id])f.now=null;f.ban=f.ban.filter(b=>ING[b]);f.have=f.have.filter(b=>ING[b]);return f};
+try{const x=JSON.parse(localStorage.getItem(KEY));if(x)S=fit(x)}catch{}
+const bootAt=S.at; // 이 기기에서 켤 때의 기록 시각: 답이 오기 전에 누른 것으로 저장된 기록을 덮지 않게
+let doc=null,ready=false,busy=false,dirty=false;
+async function push(){ // 한 번에 하나씩만 보낸다
+ if(!doc||!ready){dirty=true;return}if(busy){dirty=true;return}
+ busy=true;dirty=false;try{await doc.set(JSON.parse(JSON.stringify(S)))}catch{}busy=false;if(dirty)push()}
+function save(){S.at=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}push()}
+(async()=>{try{
+ const[db,user]=await Promise.all([window.claude?.use?.('db'),window.claude?.use?.('user')]);if(!db||!user)return;
+ const id=await user.id();if(!id)return;doc=db.doc('data/users/'+id+'/meal');
+ doc.onSnapshot(s=>{if(s.metadata?.fromCache)return;const first=!ready;ready=true;
+  if(s.exists&&s.data().at>(first?bootAt:S.at)){S=fit(s.data());try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}render()}
+  else if(first&&S.at&&(!s.exists||s.data().at<S.at)||dirty)push()},()=>{});
+}catch{}})();
+
+/* ── 고르는 규칙 ── */
+const SLOT={B:'아침',L:'점심',D:'저녁'};
+const slotNow=()=>{const h=new Date().getHours();return h>=4&&h<10?'B':h>=10&&h<15?'L':'D'};
+const season=()=>{const m=new Date().getMonth()+1;return m>=11||m<=3?'W':m>=6&&m<=9?'S':''};
+let slot=slotNow();
+const allowed=d=>!S.avoid.some(a=>d.has.has(a))&&!d.ings.some(x=>S.ban.includes(x.n))&&d.spice<=S.spice;
+const base=(sl,mode)=>DISH.filter(d=>allowed(d)&&d.meals.includes(sl)&&d.mode.includes(mode)&&(mode==='o'||d.min<=S.max));
+const passes=(d,c)=>c.t==='light'?d.heavy<c.v:c.t==='fast'?d.min<c.v:c.t==='mild'?d.spice<c.v:c.t==='no'?!d.ings.some(x=>c.v.includes(x.n)):c.t==='kind'?d.kind!==c.v:true;
+function pool(now=S.now){return base(slot,S.mode).filter(d=>!now?.out.includes(d.id)&&(now?.cons||[]).every(c=>passes(d,c)))}
+function lastAte(id){const l=S.log.find(l=>l.id===id);return l?ago(l.t):Infinity}
+function score(d){
+ let s=1;const a=lastAte(d.id);s*=a<3?.02:a<7?.15:a<14?.5:1;
+ const y=S.log[0]&&BY[S.log[0].id];if(y&&ago(S.log[0].t)<=1){if(y.cui===d.cui)s*=.65;if(y.kind===d.kind)s*=.5}
+ const r=S.log.find(l=>l.id===d.id&&l.r);if(r)s*=r.r>0?1.7:.2;
+ const se=season();if(d.season)s*=d.season===se?1.6:se?.3:.8;
+ if(S.mode==='c')s*=1+1.1*d.ings.filter(x=>S.have.includes(x.n)).length;
+ return s}
+function pick(list,r,f=score){let t=0;const w=list.map(d=>t+=Math.max(.001,f(d)));const x=r()*t;return list[w.findIndex(v=>v>=x)]||list[0]}
+const nowKey=()=>ymd()+slot+S.mode;
+function current(){
+ const k=nowKey();
+ if(S.now?.key===k&&(S.now.ate||pool({out:S.now.out.filter(x=>x!==S.now.id),cons:S.now.cons}).includes(BY[S.now.id])))return S.now;
+ const keep=S.now?.key===k?S.now:{out:[],cons:[]};
+ const p=S.mode==='c'&&slot==='D'&&S.plan.find(p=>p.date===ymd()&&!p.off&&p.keep);
+ const l=pool(keep),planned=p&&!keep.out.length&&l.find(d=>d.id===p.id);
+ const d=planned||(l.length?pick(l,rng(k+S.log.length+keep.out.length+S.have.join()+S.avoid.join())):null);
+ return S.now={key:k,id:d?.id||null,out:keep.out,cons:keep.cons,ate:0,plan:!!planned}}
+function why(d,n){
+ const w=[],a=lastAte(d.id),h=S.mode==='c'?d.ings.filter(x=>S.have.includes(x.n)).map(x=>x.n):[];
+ if(n.plan)w.push('이번 주에 정해 둔 메뉴예요');
+ if(h.length)w.push(`집에 있는 ${jo(h.slice(0,3).join(', '),'을','를')} 써요`);
+ const c=n.cons.at(-1);
+ if(c)w.push({light:'더 가벼워요',fast:`${d.min}분이면 돼요`,mild:'덜 매워요',no:`${c.v[0]} 없이 만들어요`,kind:`이번엔 ${d.cui} ${d.kind}`}[c.t]);
+ const r=S.log.find(l=>l.id===d.id&&l.r>0);if(r)w.push('지난번에 좋아했어요');
+ if(d.season===season()&&d.season)w.push(d.season==='W'?'추운 날에 잘 맞아요':'더운 날에 잘 맞아요');
+ if(a!==Infinity&&a>=14)w.push(`${a}일 만이에요`);
+ if(!w.length)w.push(['','가볍게 먹기 좋아요','부담 없이 든든해요','제대로 든든해요'][d.heavy]);
+ return w.slice(0,2).join(' · ')}
+
+/* ── 이번 주 ── */
+const DAYS=7;
+function ensurePlan(){
+ const t=ymd();S.plan=S.plan.filter(p=>p.date>=t&&allowed(BY[p.id])&&BY[p.id].min<=S.max);
+ for(let i=0;i<DAYS;i++){const date=ymd(plus(i));if(!S.plan.some(p=>p.date===date)){const d=planPick(date,0);if(d)S.plan.push({date,id:d.id,keep:0,off:0})}}
+ S.plan.sort((a,b)=>a.date<b.date?-1:1)}
+const freshIng=d=>d.ings.filter(x=>'채고달가'.includes(ING[x.n].a)&&!['대파','마늘','양파','달걀'].includes(x.n)).map(x=>x.n);
+function planPick(date,salt,not=[]){
+ const others=S.plan.filter(p=>p.date!==date&&!p.off).map(p=>BY[p.id]),near=S.plan.filter(p=>Math.abs(parse(p.date)-parse(date))<1.5*864e5&&p.date!==date).map(p=>BY[p.id]);
+ const used=new Set(others.flatMap(freshIng)),wk=[0,6].includes(parse(date).getDay());
+ let l=DISH.filter(d=>d.mode.includes('c')&&d.meals.includes('D')&&allowed(d)&&d.min<=S.max&&!not.includes(d.id));
+ const u=l.filter(d=>!others.includes(d));if(u.length)l=u;if(!l.length)return null;
+ const m=S.mode;S.mode='c';
+ const r=pick(l,rng(date+salt+S.avoid.join()),d=>{let s=score(d)*(1+.6*Math.min(3,freshIng(d).filter(x=>used.has(x)).length));
+  for(const o of near){if(o.cui===d.cui)s*=.4;if(o.kind===d.kind)s*=.3}if(others.filter(o=>o.kind===d.kind).length>1)s*=.4;
+  if(!wk&&d.min>30)s*=.25;if(d.spice>1&&near.some(o=>o.spice>1))s*=.5;return s});S.mode=m;return r}
+
+/* ── 장보기 ── */
+const AISLE={채:'채소·과일',고:'고기·생선',달:'달걀·유제품·두부',면:'쌀·면·빵',가:'통조림·가공식품'};
+const num=q=>{const r=Math.round(q*100)/100;const f={.25:'¼',.5:'½',.75:'¾'};const i=Math.floor(r),t=f[Math.round((r-i)*100)/100];return t?(i?i:'')+t:String(Math.round(r*10)/10)};
+function amt(q,u,buy){
+ if(u==='g'||u==='ml'){q=q<30?Math.round(q):Math.round(q/10)*10;return q>=1000?num(q/1000)+(u==='g'?'kg':'L'):q+u}
+ if(buy)q=Math.ceil(q-.01);else q=u==='작은술'||u==='큰술'||u==='송이'?Math.max(.25,Math.round(q*4)/4):Math.max(.25,Math.round(q*4)/4);
+ return num(q)+u}
+function shopList(){const m=new Map;for(const s of S.shop)for(const x of BY[s.id].ings){if(ING[x.n].a==='물')continue;const e=m.get(x.n)||{n:x.n,u:{},of:new Set};e.u[x.u]=(e.u[x.u]||0)+x.q*s.n/2;e.of.add(s.id);m.set(x.n,e)}return[...m.values()]}
+const qty=e=>Object.entries(e.u).map(([u,q])=>amt(q,u,1)).join(' + ');
+const isHome=e=>ING[e.n].a==='양'||S.have.includes(e.n);
+const left=()=>shopList().filter(e=>!isHome(e)&&!S.done.includes(e.n)).length+S.extra.filter(e=>!e.d).length;
+function addShop(ids,src){if(src==='w')S.shop=S.shop.filter(s=>s.src!=='w');
+ for(const id of ids){if(src!=='w'&&S.shop.some(s=>s.id===id))continue;S.shop.push({id,n:S.n,src});S.done=S.done.filter(n=>!BY[id].ings.some(x=>x.n===n))}}
+
+/* ── 화면 ── */
+const TABS={now:'지금',week:'이번 주',shop:'장보기',taste:'내 입맛'};
+let tab=TABS[location.hash.slice(1)]?location.hash.slice(1):'now',drop=true,draft='',steps=new Set,sheet=null,missing=[];
+const ICO={swap:'<path d="M4 9h14l-4-4M20 15H6l4 4"/>',pin:'<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>',off:'<path d="M5 12h14"/>',on:'<path d="M12 5v14M5 12h14"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>'};
+const ic=(i,a,v,l,p)=>`<button class="ic" data-a="${a}" data-v="${esc(v)}" aria-label="${esc(l)}" ${p===undefined?'':`aria-pressed="${!!p}"`}><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[i]}</svg></button>`;
+const chip=(a,v,l,p)=>`<button class="chip" data-a="${a}" data-v="${esc(v)}" ${p===undefined?'':`aria-pressed="${!!p}"`}>${esc(l)}</button>`;
+const meta=d=>[d.cui,d.kind,S.mode==='c'&&d.min?d.min+'분':'',['','조금 매움','매움','많이 매움'][d.spice]].filter(Boolean).join(' · ');
+
+function vNow(){
+ const n=current(),d=BY[n.id],l=pool(n),ate=n.ate;
+ const top=`<div class="row between"><div class="seg" role="group" aria-label="끼니">${Object.entries(SLOT).map(([k,v])=>`<button data-a="slot" data-v="${k}" aria-pressed="${slot===k}">${v}</button>`).join('')}</div><div class="seg" role="group" aria-label="방식">${[['c','해 먹기'],['o','사 먹기']].map(([k,v])=>`<button data-a="mode" data-v="${k}" aria-pressed="${S.mode===k}">${v}</button>`).join('')}</div></div>`;
+ const u=S.log.find(x=>!x.r&&Date.now()-x.t>3*36e5&&ago(x.t)<4);
+ const rate=u?`<div class="rate"><span><b>${esc(jo(u.id,'은','는'))}</b> 어땠어요?</span><div class="row"><button class="line" data-a="rate" data-v="${u.t}:1">또 먹고 싶어</button><button class="link" data-a="rate" data-v="${u.t}:-1">별로였어</button></div></div>`:'';
+ if(!d)return`<section id="now" class="wrap">${top}<div class="empty"><h2>조건에 맞는 메뉴가 없어요</h2><p>못 먹는 것으로 표시한 재료는 빼지 않고 지켰어요. 다른 조건을 풀어 볼까요?</p><div class="row"><button class="go" data-a="again">싫다고 한 것 되돌리기</button><button class="line" data-a="tab" data-v="taste">내 입맛 보기</button></div></div></section>`;
+ if(!ate&&n.out.length>=3&&l.length>=2){const two=duo(l,n);
+  return`<section id="now" class="wrap">${top}<div class="say"><h2>둘 중에 골라요</h2><p class="why">세 번 바꿨으니 이제 끝낼 때예요. 누르면 바로 정해져요.</p></div><div class="duo">${two.map(x=>`<button data-a="eat" data-v="${x.id}">${draw(x)}<b>${x.id}</b><span class="small">${meta(x)}</span></button>`).join('')}</div><div class="row"><button class="link" data-a="again">처음부터 다시</button></div></section>`}
+ const can=c=>l.some(x=>x!==d&&passes(x,c));
+ const say=ate?`<h2>${d.id}</h2><p class="why">${SLOT[slot]} 메뉴 정했어요. 고민 끝.</p>${S.mode==='c'&&d.steps.length?`<button class="go wide" data-a="open" data-v="${d.id}">만드는 법 보기</button><div class="row"><button class="line" data-a="cart" data-v="${d.id}">장보기에 담기</button><button class="link" data-a="undoeat">마음이 바뀌었어</button></div>`:maps(d)+`<div class="row"><button class="link" data-a="undoeat">마음이 바뀌었어</button></div>`}`
+ :`<div><h2>${d.id}</h2><p>${meta(d)}</p></div><p class="why">${esc(why(d,n))}</p><button class="go wide" data-a="eat" data-v="${d.id}">이걸로 먹을게</button><div><p class="small" style="margin-bottom:8px">싫으면 이유를 눌러요. 바로 바꿔 줄게요.</p><div class="row">${[can({t:'light',v:d.heavy})&&['light','너무 무거워'],S.mode==='c'&&can({t:'fast',v:d.min})&&['fast','오래 걸려'],d.spice&&can({t:'mild',v:d.spice})&&['mild','매워'],S.mode==='c'&&l.length>1&&['no','재료가 없어'],can({t:'kind',v:d.kind})&&['kind',`${jo(d.kind,'은','는')} 싫어`],l.length>1&&['meh','그냥 안 당겨']].filter(Boolean).map(([v,t])=>chip('rej',v,t)).join('')}</div></div><div class="row between"><span class="small">후보 ${l.length}개 중 하나예요</span>${S.mode==='c'?`<button class="link" data-a="fridge">집에 있는 재료로${S.have.length?` (${S.have.length})`:''}</button>`:''}</div>`;
+ return`<section id="now" class="wrap one">${top}${rate}<div class="art${drop?' drop':''}">${draw(d,1)}</div><div class="say">${say}</div></section>`}
+function duo(l,n){const r=rng(n.key+n.out.join()),a=pick(l,r),rest=l.filter(d=>d!==a&&d.kind!==a.kind);return[a,pick(rest.length?rest:l.filter(d=>d!==a),r)]}
+function maps(d){const q=encodeURIComponent(d.id+' 맛집');return`<div class="maps"><a href="https://map.naver.com/p/search/${q}" target="_blank" rel="noopener">네이버 지도에서 찾기</a><a href="https://www.google.com/maps/search/${q}" target="_blank" rel="noopener">구글 지도에서 찾기</a></div>`}
+
+function vWeek(){
+ ensurePlan();const on=S.plan.filter(p=>!p.off).map(p=>BY[p.id]),c={};on.flatMap(d=>[...new Set(freshIng(d))]).forEach(x=>c[x]=(c[x]||0)+1);
+ const dup=Object.keys(c).filter(k=>c[k]>1);
+ return`<div class="wrap head"><h2>7일 저녁, 다 정해 뒀어요</h2><p>${dup.length?`${esc(jo(dup.slice(0,4).join(', '),'은','는'))} 두 번 넘게 써서 덜 남겨요.`:'나라와 종류가 겹치지 않게 골랐어요.'}</p><div class="row"><button class="go" data-a="weekcart" ${on.length?'':'disabled'}>한꺼번에 장보기에 담기</button><button class="line" data-a="replan">다시 짜기</button></div></div>
+ <div class="sheetbg"><div class="wrap"><ul class="days">${S.plan.map((p,i)=>{const d=BY[p.id],t=parse(p.date);return`<li><div class="d">${i?DOW[t.getDay()]:'오늘'}<small>${t.getMonth()+1}/${t.getDate()}</small></div>${p.off?`<span></span><span class="off">이날은 쉬어요</span>`:`${draw(d)}<button class="n" data-a="open" data-v="${d.id}"><b>${d.id}</b><span class="small">${d.cui} · ${d.min}분</span></button>`}<div class="acts">${p.off?'':ic('swap','swap',p.date,`${d.id} 바꾸기`)+ic('pin','pin',p.date,`${d.id} 고정`,p.keep)}${ic(p.off?'on':'off','off',p.date,p.off?'이날 다시 넣기':'이날 빼기')}</div></li>`}).join('')}</ul><p class="small" style="padding-top:12px">핀을 꽂은 날은 다시 짜도 그대로예요.</p></div></div>`}
+
+function vShop(){
+ const L=shopList(),buy=L.filter(e=>!isHome(e)),home=L.filter(isHome),n=left();
+ const li=e=>`<label><input type="checkbox" data-c="done" data-v="${e.n}" id="s-${L.indexOf(e)}" ${S.done.includes(e.n)?'checked':''}><span>${e.n}</span><span class="qty">${qty(e)}</span></label>`;
+ const form=`<form id="addf"><input type="text" id="addi" value="${esc(draft)}" maxlength="40" placeholder="직접 적기 (예: 휴지)" aria-label="살 것 직접 적기" autocomplete="off" enterkeyhint="done"><button class="dark">추가</button></form>`;
+ if(!L.length&&!S.extra.length)return`<div class="wrap head"><h2>아직 살 게 없어요</h2></div><div class="sheetbg"><div class="wrap empty"><p>7일 저녁을 담으면 재료를 합쳐서 코너별로 나눠 드려요.</p><button class="go" data-a="weekcart">7일 저녁 재료 담기</button><div style="width:100%">${form}</div></div></div>`;
+ return`<div class="wrap head"><h2>${n?`${n}개만 사면 돼요`:'다 샀어요'}</h2><div class="row"><button class="dark" data-a="copy">목록 복사</button><button class="line" data-a="clear">비우기</button></div>${S.shop.length?`<p>${S.shop.length}가지 요리 재료를 합쳤어요.</p><div class="row">${S.shop.map(s=>`<button class="chip" data-a="unshop" data-v="${s.id}" aria-label="${s.id} 재료 빼기">${s.id} ${s.n}인분 ×</button>`).join('')}</div>`:''}</div>
+ <div class="sheetbg shop"><div class="wrap"><div style="padding-top:14px">${form}</div><div class="grid">${S.extra.length?`<section class="sec"><h3>직접 적은 것</h3>${S.extra.map((e,i)=>`<label><input type="checkbox" data-c="ex" data-v="${i}" id="x-${i}" ${e.d?'checked':''}><span>${esc(e.t)}</span>${ic('x','rmex',i,'지우기')}</label>`).join('')}</section>`:''}${Object.entries(AISLE).map(([k,t])=>{const g=buy.filter(e=>ING[e.n].a===k);return g.length?`<section class="sec"><h3>${t}</h3>${g.map(li).join('')}</section>`:''}).join('')}${home.length?`<section class="sec"><h3>집에 있는지 확인</h3>${home.map(li).join('')}</section>`:''}</div></div></div>`}
+
+function vTaste(){
+ const veg=['어','갑','조','오','돼','소','닭'],isVeg=veg.every(v=>S.avoid.includes(v)),ok=DISH.filter(allowed).length;
+ return`<div class="wrap head"><h2>내 입맛</h2><p>메뉴 ${DISH.length}개 중 ${ok}개를 먹을 수 있어요.</p></div>
+ <div class="sheetbg"><div class="wrap grid"><div>
+ <section class="sec"><h3>못 먹는 것</h3><div class="row">${AVOID.map(([k,t])=>chip('avoid',k,t,S.avoid.includes(k))).join('')}</div><div class="row" style="margin-top:8px">${`<button class="line" data-a="veg" aria-pressed="${isVeg}">${isVeg?'채식 해제':'채식 (달걀·우유는 먹음)'}</button>`}</div><p class="small" style="margin-top:8px">재료를 보고 거르는 기능이에요. 알레르기가 있으면 시판 제품은 포장 뒷면을, 사 먹을 땐 가게에 꼭 확인하세요.</p></section>
+ <section class="sec"><h3>싫어하는 재료</h3><select id="bans" aria-label="싫어하는 재료 고르기"><option value="">재료 고르기</option>${Object.keys(ING).filter(n=>!'양물'.includes(ING[n].a)&&!S.ban.includes(n)).sort((a,b)=>a.localeCompare(b,'ko')).map(n=>`<option>${n}</option>`).join('')}</select><div class="row" style="margin-top:8px">${S.ban.map(b=>`<button class="chip" data-a="unban" data-v="${b}" aria-label="${b} 다시 먹기">${b} ×</button>`).join('')}</div></section>
+ <section class="sec"><h3>매운맛</h3><div class="row">${['안 매운 것만','조금','꽤 매운 것도','다 좋아'].map((t,i)=>chip('spice',i,t,S.spice===i)).join('')}</div></section>
+ <section class="sec"><h3>요리에 쓸 시간</h3><div class="row">${[[15,'15분까지'],[30,'30분까지'],[60,'상관없어']].map(([v,t])=>chip('max',v,t,S.max===v)).join('')}</div></section>
+ <section class="sec"><h3>몇 명이 먹어요?</h3>${stepper()}</section></div>
+ <div><section class="sec"><h3>먹은 기록</h3>${S.log.length?`<ul class="log">${S.log.slice(0,30).map(l=>{const t=new Date(l.t);return`<li><span><b>${l.id}</b> <span class="small">${t.getMonth()+1}/${t.getDate()} ${SLOT[l.s]||''}</span></span>${chip('rate',l.t+':1','또',l.r>0)}${chip('rate',l.t+':-1','별로',l.r<0)}${ic('x','unlog',l.t,`${l.id} 기록 지우기`)}</li>`}).join('')}</ul>`:'<p>메뉴를 정하면 여기에 쌓여요. “또”를 누른 음식은 더 자주, “별로”는 드물게 나와요.</p>'}</section><section class="sec"><button class="link" data-a="reset" style="padding:0">처음 상태로 되돌리기</button></section></div></div></div>`}
+const stepper=()=>`<div class="step"><button data-a="n" data-v="-1" aria-label="한 명 줄이기">−</button><output>${S.n}인분</output><button data-a="n" data-v="1" aria-label="한 명 늘리기">+</button></div>`;
+
+function vSheet(){
+ const dl=$('#dlg');if(!sheet){if(dl.open)dl.close();return}
+ const close=ic('x','close','','닫기');let h='';
+ if(sheet.t==='dish'){const d=BY[sheet.id];h=`<div class="dh"><h2 id="dlgt">${d.id}</h2>${close}</div><div class="db"><div class="row between"><span>${d.cui} · ${d.min}분</span>${stepper()}</div><ul class="ings">${d.ings.map(x=>`<li><span>${x.n}</span><span class="qty">${amt(x.q*S.n/2,x.u)}</span></li>`).join('')}</ul><button class="line" data-a="cart" data-v="${d.id}">장보기에 담기</button><ol class="steps">${d.steps.map((s,i)=>`<li style="display:contents"><button data-a="step" data-v="${i}" aria-pressed="${steps.has(i)}"><span>${s}</span></button></li>`).join('')}</ol><p class="small">끝낸 단계는 눌러서 지워요. ${S.n>2?'양이 많으면 익는 시간이 더 걸려요. ':''}</p></div>`}
+ if(sheet.t==='miss'){const d=BY[S.now.id];h=`<div class="dh"><h2 id="dlgt">뭐가 없어요?</h2>${close}</div><div class="db"><div class="row">${d.ings.filter(x=>ING[x.n].a!=='물').map(x=>chip('miss',x.n,x.n,missing.includes(x.n))).join('')}</div><button class="go wide" data-a="missgo" ${missing.length?'':'disabled style="opacity:.45"'}>이것 없이 다시 골라 줘</button></div>`}
+ if(sheet.t==='fridge')h=`<div class="dh"><h2 id="dlgt">집에 뭐가 있어요?</h2>${close}</div><div class="db"><p>누른 재료를 쓰는 메뉴가 먼저 나와요.</p>${Object.entries(AISLE).map(([k,t])=>`<section><h3 style="margin-bottom:8px">${t}</h3><div class="row">${Object.keys(ING).filter(n=>ING[n].a===k).map(n=>chip('have',n,n,S.have.includes(n))).join('')}</div></section>`).join('')}<button class="go wide" data-a="close" style="position:sticky;bottom:12px">${S.have.length?`${S.have.length}가지로 골라 줘`:'닫기'}</button></div>`;
+ if(sheet.t==='reset')h=`<div class="dh"><h2 id="dlgt">모두 지울까요?</h2>${close}</div><div class="db"><p>입맛 설정, 먹은 기록, 7일 계획, 장보기 목록이 사라져요.</p><button class="go wide" data-a="resetgo">모두 지우기</button><button class="line" data-a="close">그대로 두기</button></div>`;
+ const y=dl.scrollTop;dl.innerHTML=h;if(!dl.open)dl.showModal();dl.scrollTop=y}
+
+function render(){
+ const f=document.activeElement,k=f?.dataset?.a?`[data-a="${f.dataset.a}"][data-v="${CSS.escape(f.dataset.v||'')}"]`:f?.id?'#'+CSS.escape(f.id):'',inD=f?.closest?.('#dlg');
+ const n=left();$('nav').innerHTML=Object.entries(TABS).map(([t,l])=>`<button data-a="tab" data-v="${t}" ${tab===t?'aria-current="page"':''}>${l}${t==='shop'&&n?`<i>${n}</i>`:''}</button>`).join('');
+ $('#main').innerHTML={now:vNow,week:vWeek,shop:vShop,taste:vTaste}[tab]();drop=false;vSheet();
+ if(k&&!document.activeElement?.matches?.(k)){const e=(inD?$('#dlg'):document).querySelector(k);e?.focus({preventScroll:true})}}
+let tt,undo;
+function toast(m,u){undo=u;$('#toast').innerHTML=`<span>${esc(m)}</span>${u?'<button data-a="undo">되돌리기</button>':''}`;$('#toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('#toast').hidden=true,u?6000:2600)}
+const back=()=>{const o=JSON.stringify(S);return()=>{S=fit(JSON.parse(o))}};
+const flip=(a,v)=>a.includes(v)?a.filter(x=>x!==v):[...a,v];
+function go(t){tab=t;sheet=null;$('#toast').hidden=true;try{history.replaceState(null,'','#'+t)}catch{}scrollTo(0,0)}
+function reject(c){const n=S.now;n.out.push(n.id);if(c)n.cons.push(c);n.id=null;n.plan=false;current();drop=true}
+
+const ACT={
+ tab:v=>{if(v==='now')drop=true;go(v);return 1},
+ slot:v=>{slot=v;drop=true;return 1},
+ mode:v=>{S.mode=v;drop=true},
+ eat:v=>{const u=back();S.now.id=v;S.now.ate=Date.now();S.log.unshift({id:v,t:S.now.ate,s:slot,r:0});S.log.length=Math.min(S.log.length,200);scrollTo(0,0);toast('기록했어요',u)},
+ undoeat:()=>{S.log=S.log.filter(l=>l.t!==S.now.ate);S.now.ate=0},
+ rej:v=>{const d=BY[S.now.id];if(v==='no'){missing=[];sheet={t:'miss'};return 1}
+  reject(v==='light'?{t:v,v:d.heavy}:v==='fast'?{t:v,v:d.min}:v==='mild'?{t:v,v:d.spice}:v==='kind'?{t:v,v:d.kind}:null)},
+ miss:v=>{missing=flip(missing,v);return 1},
+ missgo:()=>{if(!missing.length)return 1;S.have=S.have.filter(h=>!missing.includes(h));sheet=null;reject({t:'no',v:missing})},
+ again:()=>{S.now=null;drop=true},
+ fridge:()=>{sheet={t:'fridge'};return 1},
+ have:v=>{S.have=flip(S.have,v);if(S.now&&!S.now.ate)S.now={...S.now,id:null,plan:false};drop=true},
+ open:v=>{sheet={t:'dish',id:v};steps=new Set;return 1},close:()=>{sheet=null;return 1},
+ step:v=>{v=+v;steps.has(v)?steps.delete(v):steps.add(v);return 1},
+ n:v=>{S.n=Math.min(12,Math.max(1,S.n+ +v))},
+ cart:v=>{if(S.shop.some(s=>s.id===v)){toast('이미 담겨 있어요');return 1}const u=back();addShop([v],'d');toast('장보기에 담았어요',u)},
+ weekcart:()=>{ensurePlan();const u=back();addShop(S.plan.filter(p=>!p.off).map(p=>p.id),'w');go('shop');toast('재료를 합쳐서 담았어요',u)},
+ replan:()=>{const u=back(),old=S.plan;S.plan=old.filter(p=>p.keep||p.off);const s=Date.now();for(const p of old)if(!p.keep&&!p.off){const d=planPick(p.date,s,old.filter(o=>!o.keep).map(o=>o.id))||planPick(p.date,s);if(d)S.plan.push({date:p.date,id:d.id,keep:0,off:0})}toast('새로 짰어요',u)},
+ swap:v=>{const p=S.plan.find(p=>p.date===v),d=planPick(v,Date.now(),[p.id,...(p.no||[])]);if(!d){p.no=[];toast('바꿀 메뉴가 더 없어요');return}p.no=[...(p.no||[]),p.id];p.id=d.id;p.keep=0},
+ pin:v=>{const p=S.plan.find(p=>p.date===v);p.keep=p.keep?0:1},
+ off:v=>{const p=S.plan.find(p=>p.date===v);p.off=p.off?0:1},
+ unshop:v=>{const u=back();S.shop=S.shop.filter(s=>s.id!==v);toast(jo(v,'을','를')+' 뺐어요',u)},
+ rmex:v=>{const u=back();S.extra.splice(+v,1);toast('지웠어요',u)},
+ clear:()=>{const u=back();S.shop=[];S.done=[];S.extra=[];toast('목록을 비웠어요',u)},
+ copy:()=>{const L=shopList().filter(e=>!S.done.includes(e.n)),x=[...S.extra.filter(e=>!e.d).map(e=>'- '+e.t),...L.filter(e=>!isHome(e)).map(e=>`- ${e.n} ${qty(e)}`)];const h=L.filter(isHome);const t='장보기\n'+x.join('\n')+(h.length?'\n\n집에 있는지 확인\n'+h.map(e=>'- '+e.n).join('\n'):'');
+  Promise.resolve().then(()=>navigator.clipboard.writeText(t)).then(()=>toast('복사했어요. 메신저에 붙여 넣으세요.'),()=>toast('이 화면에서는 복사가 막혀 있어요'));return 2},
+ avoid:v=>{S.avoid=flip(S.avoid,v);tidy()},
+ veg:()=>{const g=['어','갑','조','오','돼','소','닭'],on=g.every(x=>S.avoid.includes(x));S.avoid=S.avoid.filter(x=>!g.includes(x));if(!on)S.avoid.push(...g);tidy()},
+ unban:v=>{S.ban=S.ban.filter(b=>b!==v)},spice:v=>{S.spice=+v},max:v=>{S.max=+v},
+ rate:v=>{const[t,r]=v.split(':'),l=S.log.find(l=>l.t===+t);if(l)l.r=l.r===+r?0:+r;if(tab==='now')toast(+r>0?'더 자주 골라 줄게요':'드물게 골라 줄게요')},
+ unlog:v=>{const u=back();S.log=S.log.filter(l=>l.t!==+v);if(S.now?.ate===+v)S.now.ate=0;toast('기록을 지웠어요',u)},
+ reset:()=>{sheet={t:'reset'};return 1},resetgo:()=>{S=fresh();sheet=null;go('now');drop=true},
+ undo:()=>{undo?.();undo=null;$('#toast').hidden=true}
+};
+/* 못 먹는 것이 늘면 장보기에 담긴 요리에서도 뺀다 */
+function tidy(){const b=S.shop.length;S.shop=S.shop.filter(s=>allowed(BY[s.id]));if(S.shop.length<b)toast('못 먹는 재료가 든 요리를 장보기에서 뺐어요')}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b){if(e.target===$('#dlg')){sheet=null;render()}return}
+ if(b.closest('label'))e.preventDefault();const r=ACT[b.dataset.a](b.dataset.v);if(r===2)return;if(!r)save();render()});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.c==='done')S.done=flip(S.done,t.dataset.v);else if(t.dataset.c==='ex')S.extra[+t.dataset.v].d=t.checked?1:0;else if(t.id==='bans'&&t.value){S.ban.push(t.value);tidy()}else return;save();render()});
+document.addEventListener('input',e=>{if(e.target.id==='addi')draft=e.target.value});
+document.addEventListener('submit',e=>{e.preventDefault();const v=draft.trim();if(!v)return;S.extra.push({t:v.slice(0,40),d:0});draft='';save();render();$('#addi').focus()});
+$('#dlg').addEventListener('close',()=>{if(sheet){sheet=null;render()}});
+addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(TABS[t]&&t!==tab){go(t);render()}});
+/* 앱을 다시 열면 지금 시간에 맞는 끼니로 */
+let seen=ymd()+slotNow();
+document.addEventListener('visibilitychange',()=>{const k=ymd()+slotNow();if(!document.hidden&&k!==seen){seen=k;slot=slotNow();drop=true;render()}});
+addEventListener('claude:export',e=>{try{e.detail.setRows('.days',S.plan.map(p=>({날짜:p.date,메뉴:p.off?'쉼':p.id})))}catch{}});
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({tab,draft,slot}));
+const start=d=>{if(d?.tab){tab=d.tab;draft=d.draft||'';slot=d.slot||slot}render()};
+hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script>
+</body>
+</html>
