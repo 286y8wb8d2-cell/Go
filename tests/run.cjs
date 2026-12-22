@@ -1427,6 +1427,24 @@ async function testMeal(browser) {
   check("메뉴: 7일 계획에서 못 먹는 것 빼기", days === 7 && leak.length === 0, days + " " + leak.join());
   await page.click("[data-a=weekcart]");
   check("메뉴: 장보기에 합치기", (await page.locator(".shop input[type=checkbox]").count()) > 5);
+  const before = +(await page.textContent("nav i"));
+  await page.click("[data-a=buy]");
+  await page.click("[data-a=cheap]");
+  const href = await page.getAttribute(".maps a", "href");
+  await page.click("[data-a=skip]");
+  await page.click("[data-a=got]");
+  check("메뉴: 온라인으로 사기 - 쇼핑몰 연결, 담으면 하나 줄기", href.includes("coupang.com/np/search?q=") && href.includes("salePriceAsc") && +(await page.textContent("nav i")) === before - 1, href);
+  for (let i = 1; i < before; i++) await page.click("[data-a=got]");
+  check("메뉴: 다 담으면 장바구니 열기", (await page.textContent("#dlgt")) === "다 담았어요");
+  await page.click("[data-a=close]");
+  // 둘 다 싫어: 누른 이유는 남기고 하나씩 계속
+  await page.click("nav [data-v=now]");
+  await page.click("[data-a=mode][data-v=o]");
+  for (let i = 0; i < 3; i++) await page.click("[data-a=rej][data-v=meh]");
+  const no = await page.locator(".duo b").allTextContents();
+  await page.click("[data-a=neither]");
+  const next = await page.textContent("#now h2");
+  check("메뉴: 둘 다 싫어 → 다른 메뉴 하나", no.length === 2 && !no.includes(next) && (await page.locator(".duo").count()) === 0, next);
   check("메뉴: 오류 없음", errs.length === 0, errs.join(" | "));
   await ctx.close();
 }

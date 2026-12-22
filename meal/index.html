@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>그냥 이거</title>
-<meta name="claude:search" content="오늘 뭐 먹을지 대신 정해 주는 한국어 앱. 메뉴를 딱 하나만 보여 주고, 싫은 이유를 누르면 그 이유로 후보를 줄여 다시 고른다. 7일 저녁 계획, 합쳐진 장보기 목록, 레시피, 알레르기와 입맛 설정이 있다. 노란 바탕에 위에서 내려다본 음식 그림. Meal picker, what to eat, dinner decider, meal planner, grocery list.">
+<meta name="claude:search" content="오늘 뭐 먹을지 대신 정해 주는 한국어 앱. 메뉴를 딱 하나만 보여 주고, 싫은 이유를 누르면 그 이유로 후보를 줄여 다시 고른다. 7일 저녁 계획, 합쳐진 장보기 목록과 쇼핑몰 검색 연결, 레시피, 알레르기와 입맛 설정이 있다. 노란 바탕에 위에서 내려다본 음식 그림. Meal picker, what to eat, dinner decider, meal planner, grocery list.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="그냥 이거">
@@ -414,7 +414,7 @@ const ago=t=>Math.round((parse(ymd())-parse(ymd(new Date(t))))/864e5);
 const jo=(w,a,b)=>{const c=w.charCodeAt(w.length-1)-44032;return w+(c>=0&&c%28?a:b)};
 
 /* ── 저장 ── */
-const fresh=()=>({v:1,at:0,n:2,avoid:[],ban:[],spice:3,max:60,have:[],mode:'c',log:[],now:null,plan:[],shop:[],done:[],extra:[]});
+const fresh=()=>({v:1,at:0,n:2,avoid:[],ban:[],spice:3,max:60,have:[],mode:'c',log:[],now:null,plan:[],shop:[],done:[],extra:[],cheap:0});
 let S=fresh();
 const fit=x=>{const f=fresh();for(const k in f)if(x&&typeof x[k]===typeof f[k]&&Array.isArray(x[k])===Array.isArray(f[k])||k==='now'&&x)f[k]=x[k]??f[k];
  f.log=f.log.filter(l=>BY[l.id]);f.plan=f.plan.filter(p=>BY[p.id]);f.shop=f.shop.filter(p=>BY[p.id]);if(f.now&&!BY[f.now.id])f.now=null;f.ban=f.ban.filter(b=>ING[b]);f.have=f.have.filter(b=>ING[b]);return f};
@@ -455,11 +455,11 @@ const nowKey=()=>ymd()+slot+S.mode;
 function current(){
  const k=nowKey();
  if(S.now?.key===k&&(S.now.ate||pool({out:S.now.out.filter(x=>x!==S.now.id),cons:S.now.cons}).includes(BY[S.now.id])))return S.now;
- const keep=S.now?.key===k?S.now:{out:[],cons:[]};
+ const keep=S.now?.key===k?S.now:{out:[],cons:[],more:0};
  const p=S.mode==='c'&&slot==='D'&&S.plan.find(p=>p.date===ymd()&&!p.off&&p.keep);
  const l=pool(keep),planned=p&&!keep.out.length&&l.find(d=>d.id===p.id);
  const d=planned||(l.length?pick(l,rng(k+S.log.length+keep.out.length+S.have.join()+S.avoid.join())):null);
- return S.now={key:k,id:d?.id||null,out:keep.out,cons:keep.cons,ate:0,plan:!!planned}}
+ return S.now={key:k,id:d?.id||null,out:keep.out,cons:keep.cons,more:keep.more||0,ate:0,plan:!!planned}}
 function why(d,n){
  const w=[],a=lastAte(d.id),h=S.mode==='c'?d.ings.filter(x=>S.have.includes(x.n)).map(x=>x.n):[];
  if(n.plan)w.push('이번 주에 정해 둔 메뉴예요');
@@ -499,6 +499,10 @@ function amt(q,u,buy){
 function shopList(){const m=new Map;for(const s of S.shop)for(const x of BY[s.id].ings){if(ING[x.n].a==='물')continue;const e=m.get(x.n)||{n:x.n,u:{},of:new Set};e.u[x.u]=(e.u[x.u]||0)+x.q*s.n/2;e.of.add(s.id);m.set(x.n,e)}return[...m.values()]}
 const qty=e=>Object.entries(e.u).map(([u,q])=>amt(q,u,1)).join(' + ');
 const isHome=e=>ING[e.n].a==='양'||S.have.includes(e.n);
+/* 쇼핑몰 검색: 결제는 쇼핑몰에서 한다. 검색이 엉뚱해지는 이름만 바꿔 준다 */
+const FIND={'밥':'즉석밥','닭 볶음탕용':'닭볶음탕용 닭고기','고추':'청양고추','김':'구운김','햄':'캔햄','바지락':'손질 바지락','물':'생수','설탕':'백설탕','깨':'볶음참깨','육수팩':'멸치 육수팩','버섯':'새송이버섯','식초':'양조식초','꿀':'벌꿀'};
+const MALL=[['쿠팡',(q,c)=>`https://www.coupang.com/np/search?q=${q}${c?'&sorter=salePriceAsc':''}`],['네이버쇼핑',(q,c)=>`https://search.shopping.naver.com/search/all?query=${q}${c?'&sort=price_asc':''}`]];
+const toBuy=()=>[...shopList().filter(e=>!isHome(e)&&!S.done.includes(e.n)).map(e=>({n:e.n,q:qty(e),k:e.n})),...S.extra.map((e,i)=>({n:e.t,q:'',x:i,d:e.d})).filter(e=>!e.d)];
 const left=()=>shopList().filter(e=>!isHome(e)&&!S.done.includes(e.n)).length+S.extra.filter(e=>!e.d).length;
 function addShop(ids,src){if(src==='w')S.shop=S.shop.filter(s=>s.src!=='w');
  for(const id of ids){if(src!=='w'&&S.shop.some(s=>s.id===id))continue;S.shop.push({id,n:S.n,src});S.done=S.done.filter(n=>!BY[id].ings.some(x=>x.n===n))}}
@@ -517,8 +521,8 @@ function vNow(){
  const u=S.log.find(x=>!x.r&&Date.now()-x.t>3*36e5&&ago(x.t)<4);
  const rate=u?`<div class="rate"><span><b>${esc(jo(u.id,'은','는'))}</b> 어땠어요?</span><div class="row"><button class="line" data-a="rate" data-v="${u.t}:1">또 먹고 싶어</button><button class="link" data-a="rate" data-v="${u.t}:-1">별로였어</button></div></div>`:'';
  if(!d)return`<section id="now" class="wrap">${top}<div class="empty"><h2>조건에 맞는 메뉴가 없어요</h2><p>못 먹는 것으로 표시한 재료는 빼지 않고 지켰어요. 다른 조건을 풀어 볼까요?</p><div class="row"><button class="go" data-a="again">싫다고 한 것 되돌리기</button><button class="line" data-a="tab" data-v="taste">내 입맛 보기</button></div></div></section>`;
- if(!ate&&n.out.length>=3&&l.length>=2){const two=duo(l,n);
-  return`<section id="now" class="wrap">${top}<div class="say"><h2>둘 중에 골라요</h2><p class="why">세 번 바꿨으니 이제 끝낼 때예요. 누르면 바로 정해져요.</p></div><div class="duo">${two.map(x=>`<button data-a="eat" data-v="${x.id}">${draw(x)}<b>${x.id}</b><span class="small">${meta(x)}</span></button>`).join('')}</div><div class="row"><button class="link" data-a="again">처음부터 다시</button></div></section>`}
+ if(!ate&&n.out.length>=3&&!n.more&&l.length>=2){const two=duo(l,n);
+  return`<section id="now" class="wrap">${top}<div class="say"><h2>둘 중에 골라요</h2><p class="why">세 번 바꿔서 두 개로 좁혔어요. 누르면 바로 정해져요.</p></div><div class="duo">${two.map(x=>`<button data-a="eat" data-v="${x.id}">${draw(x)}<b>${x.id}</b><span class="small">${meta(x)}</span></button>`).join('')}</div><div class="row"><button class="line" data-a="neither">둘 다 싫어</button><button class="link" data-a="again">처음부터 다시</button></div></section>`}
  const can=c=>l.some(x=>x!==d&&passes(x,c));
  const say=ate?`<h2>${d.id}</h2><p class="why">${SLOT[slot]} 메뉴 정했어요. 고민 끝.</p>${S.mode==='c'&&d.steps.length?`<button class="go wide" data-a="open" data-v="${d.id}">만드는 법 보기</button><div class="row"><button class="line" data-a="cart" data-v="${d.id}">장보기에 담기</button><button class="link" data-a="undoeat">마음이 바뀌었어</button></div>`:maps(d)+`<div class="row"><button class="link" data-a="undoeat">마음이 바뀌었어</button></div>`}`
  :`<div><h2>${d.id}</h2><p>${meta(d)}</p></div><p class="why">${esc(why(d,n))}</p><button class="go wide" data-a="eat" data-v="${d.id}">이걸로 먹을게</button><div><p class="small" style="margin-bottom:8px">싫으면 이유를 눌러요. 바로 바꿔 줄게요.</p><div class="row">${[can({t:'light',v:d.heavy})&&['light','너무 무거워'],S.mode==='c'&&can({t:'fast',v:d.min})&&['fast','오래 걸려'],d.spice&&can({t:'mild',v:d.spice})&&['mild','매워'],S.mode==='c'&&l.length>1&&['no','재료가 없어'],can({t:'kind',v:d.kind})&&['kind',`${jo(d.kind,'은','는')} 싫어`],l.length>1&&['meh','그냥 안 당겨']].filter(Boolean).map(([v,t])=>chip('rej',v,t)).join('')}</div></div><div class="row between"><span class="small">후보 ${l.length}개 중 하나예요</span>${S.mode==='c'?`<button class="link" data-a="fridge">집에 있는 재료로${S.have.length?` (${S.have.length})`:''}</button>`:''}</div>`;
@@ -537,7 +541,7 @@ function vShop(){
  const li=e=>`<label><input type="checkbox" data-c="done" data-v="${e.n}" id="s-${L.indexOf(e)}" ${S.done.includes(e.n)?'checked':''}><span>${e.n}</span><span class="qty">${qty(e)}</span></label>`;
  const form=`<form id="addf"><input type="text" id="addi" value="${esc(draft)}" maxlength="40" placeholder="직접 적기 (예: 휴지)" aria-label="살 것 직접 적기" autocomplete="off" enterkeyhint="done"><button class="dark">추가</button></form>`;
  if(!L.length&&!S.extra.length)return`<div class="wrap head"><h2>아직 살 게 없어요</h2></div><div class="sheetbg"><div class="wrap empty"><p>7일 저녁을 담으면 재료를 합쳐서 코너별로 나눠 드려요.</p><button class="go" data-a="weekcart">7일 저녁 재료 담기</button><div style="width:100%">${form}</div></div></div>`;
- return`<div class="wrap head"><h2>${n?`${n}개만 사면 돼요`:'다 샀어요'}</h2><div class="row"><button class="dark" data-a="copy">목록 복사</button><button class="line" data-a="clear">비우기</button></div>${S.shop.length?`<p>${S.shop.length}가지 요리 재료를 합쳤어요.</p><div class="row">${S.shop.map(s=>`<button class="chip" data-a="unshop" data-v="${s.id}" aria-label="${s.id} 재료 빼기">${s.id} ${s.n}인분 ×</button>`).join('')}</div>`:''}</div>
+ return`<div class="wrap head"><h2>${n?`${n}개만 사면 돼요`:'다 샀어요'}</h2><div class="row">${n?'<button class="go" data-a="buy">온라인으로 사기</button>':''}<button class="line" data-a="copy">목록 복사</button><button class="line" data-a="clear">비우기</button></div>${S.shop.length?`<p>${S.shop.length}가지 요리 재료를 합쳤어요.</p><div class="row">${S.shop.map(s=>`<button class="chip" data-a="unshop" data-v="${s.id}" aria-label="${s.id} 재료 빼기">${s.id} ${s.n}인분 ×</button>`).join('')}</div>`:''}</div>
  <div class="sheetbg shop"><div class="wrap"><div style="padding-top:14px">${form}</div><div class="grid">${S.extra.length?`<section class="sec"><h3>직접 적은 것</h3>${S.extra.map((e,i)=>`<label><input type="checkbox" data-c="ex" data-v="${i}" id="x-${i}" ${e.d?'checked':''}><span>${esc(e.t)}</span>${ic('x','rmex',i,'지우기')}</label>`).join('')}</section>`:''}${Object.entries(AISLE).map(([k,t])=>{const g=buy.filter(e=>ING[e.n].a===k);return g.length?`<section class="sec"><h3>${t}</h3>${g.map(li).join('')}</section>`:''}).join('')}${home.length?`<section class="sec"><h3>집에 있는지 확인</h3>${home.map(li).join('')}</section>`:''}</div></div></div>`}
 
 function vTaste(){
@@ -556,6 +560,9 @@ function vSheet(){
  const dl=$('#dlg');if(!sheet){if(dl.open)dl.close();return}
  const close=ic('x','close','','닫기');let h='';
  if(sheet.t==='dish'){const d=BY[sheet.id];h=`<div class="dh"><h2 id="dlgt">${d.id}</h2>${close}</div><div class="db"><div class="row between"><span>${d.cui} · ${d.min}분</span>${stepper()}</div><ul class="ings">${d.ings.map(x=>`<li><span>${x.n}</span><span class="qty">${amt(x.q*S.n/2,x.u)}</span></li>`).join('')}</ul><button class="line" data-a="cart" data-v="${d.id}">장보기에 담기</button><ol class="steps">${d.steps.map((s,i)=>`<li style="display:contents"><button data-a="step" data-v="${i}" aria-pressed="${steps.has(i)}"><span>${s}</span></button></li>`).join('')}</ol><p class="small">끝낸 단계는 눌러서 지워요. ${S.n>2?'양이 많으면 익는 시간이 더 걸려요. ':''}</p></div>`}
+ if(sheet.t==='buy'){const L=toBuy(),at=sheet.i%Math.max(1,L.length),e=L[at];
+  h=e?`<div class="dh"><h2 id="dlgt">${esc(e.n)}${e.q?` <span style="white-space:nowrap">${e.q}</span>`:''}</h2>${close}</div><div class="db"><p>${L.length}개 남았어요. 쇼핑몰 장바구니에 담고 돌아와 “담았어”를 누르면 다음 재료가 나와요.</p><div class="maps">${MALL.map(([t,f])=>`<a href="${f(encodeURIComponent(FIND[e.n]||e.n),S.cheap)}" target="_blank" rel="noopener">${t}에서 찾기</a>`).join('')}</div><div class="row">${chip('cheap','','낮은 가격순',S.cheap)}</div><button class="go wide" data-a="got">담았어, 다음</button>${L.length>1?'<button class="link" data-a="skip">이건 나중에</button>':''}<p class="small">가격과 배송비는 쇼핑몰에서 확인하세요. 낮은 가격순은 소량이나 다른 상품이 먼저 나올 수 있어요.</p></div>`
+  :`<div class="dh"><h2 id="dlgt">다 담았어요</h2>${close}</div><div class="db"><p>이제 쇼핑몰 장바구니에서 한 번에 결제하면 끝이에요.</p><div class="maps"><a href="https://cart.coupang.com/cartView.pang" target="_blank" rel="noopener">쿠팡 장바구니 열기</a><a href="https://shopping.naver.com/" target="_blank" rel="noopener">네이버쇼핑 열기</a></div></div>`}
  if(sheet.t==='miss'){const d=BY[S.now.id];h=`<div class="dh"><h2 id="dlgt">뭐가 없어요?</h2>${close}</div><div class="db"><div class="row">${d.ings.filter(x=>ING[x.n].a!=='물').map(x=>chip('miss',x.n,x.n,missing.includes(x.n))).join('')}</div><button class="go wide" data-a="missgo" ${missing.length?'':'disabled style="opacity:.45"'}>이것 없이 다시 골라 줘</button></div>`}
  if(sheet.t==='fridge')h=`<div class="dh"><h2 id="dlgt">집에 뭐가 있어요?</h2>${close}</div><div class="db"><p>누른 재료를 쓰는 메뉴가 먼저 나와요.</p>${Object.entries(AISLE).map(([k,t])=>`<section><h3 style="margin-bottom:8px">${t}</h3><div class="row">${Object.keys(ING).filter(n=>ING[n].a===k).map(n=>chip('have',n,n,S.have.includes(n))).join('')}</div></section>`).join('')}<button class="go wide" data-a="close" style="position:sticky;bottom:12px">${S.have.length?`${S.have.length}가지로 골라 줘`:'닫기'}</button></div>`;
  if(sheet.t==='reset')h=`<div class="dh"><h2 id="dlgt">모두 지울까요?</h2>${close}</div><div class="db"><p>입맛 설정, 먹은 기록, 7일 계획, 장보기 목록이 사라져요.</p><button class="go wide" data-a="resetgo">모두 지우기</button><button class="line" data-a="close">그대로 두기</button></div>`;
@@ -584,6 +591,8 @@ const ACT={
  miss:v=>{missing=flip(missing,v);return 1},
  missgo:()=>{if(!missing.length)return 1;S.have=S.have.filter(h=>!missing.includes(h));sheet=null;reject({t:'no',v:missing})},
  again:()=>{S.now=null;drop=true},
+ /* 둘 다 빼고, 지금까지 누른 이유는 그대로 둔 채 하나씩 계속 보여 준다 */
+ neither:()=>{const n=S.now;n.out.push(...duo(pool(n),n).map(d=>d.id));n.more=1;n.id=null;current();drop=true},
  fridge:()=>{sheet={t:'fridge'};return 1},
  have:v=>{S.have=flip(S.have,v);if(S.now&&!S.now.ate)S.now={...S.now,id:null,plan:false};drop=true},
  open:v=>{sheet={t:'dish',id:v};steps=new Set;return 1},close:()=>{sheet=null;return 1},
@@ -600,6 +609,8 @@ const ACT={
  clear:()=>{const u=back();S.shop=[];S.done=[];S.extra=[];toast('목록을 비웠어요',u)},
  copy:()=>{const L=shopList().filter(e=>!S.done.includes(e.n)),x=[...S.extra.filter(e=>!e.d).map(e=>'- '+e.t),...L.filter(e=>!isHome(e)).map(e=>`- ${e.n} ${qty(e)}`)];const h=L.filter(isHome);const t='장보기\n'+x.join('\n')+(h.length?'\n\n집에 있는지 확인\n'+h.map(e=>'- '+e.n).join('\n'):'');
   Promise.resolve().then(()=>navigator.clipboard.writeText(t)).then(()=>toast('복사했어요. 메신저에 붙여 넣으세요.'),()=>toast('이 화면에서는 복사가 막혀 있어요'));return 2},
+ buy:()=>{sheet={t:'buy',i:0};return 1},skip:()=>{sheet.i=sheet.i%toBuy().length+1;return 1},cheap:()=>{S.cheap=S.cheap?0:1},
+ got:()=>{const L=toBuy(),e=L[sheet.i%L.length];sheet.i%=L.length;if(e.k)S.done.push(e.k);else S.extra[e.x].d=1},
  avoid:v=>{S.avoid=flip(S.avoid,v);tidy()},
  veg:()=>{const g=['어','갑','조','오','돼','소','닭'],on=g.every(x=>S.avoid.includes(x));S.avoid=S.avoid.filter(x=>!g.includes(x));if(!on)S.avoid.push(...g);tidy()},
  unban:v=>{S.ban=S.ban.filter(b=>b!==v)},spice:v=>{S.spice=+v},max:v=>{S.max=+v},
